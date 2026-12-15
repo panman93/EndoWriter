@@ -32,4 +32,13 @@ assert(/Esophagus: Normal\.\nStomach: Normal\.\nDuodenum: Normal\. Biopsies[^\n]
 const c = E.generate('Cecum reached. Boston 3 3 3. Ascending colon 8 mm sessile polyp, cold snare, retrieved. Grade 2 internal hemorrhoids on retroflexion. Withdrawal time 9 minutes', { indications: { colonoscopy: 'screen_avg' } }).report;
 assert(/Cecum: Normal\.\nAscending colon: 8 mm sessile polyp[^\n]*\nTransverse colon: Normal\.\nDescending colon: Normal\.\nSigmoid: Normal\.\nRectum: Grade 2 internal hemorrhoids\./.test(c), c);
 assert(!/ADDITIONAL FINDINGS|Throughout the colon|Terminal ileum:/.test(c), c); console.log('ok    colonoscopy default template');
+// Sorting by location: multi-segment and multi-organ findings go on every line they name
+const ms = E.generate('Cecum reached. Diverticulosis in the sigmoid and descending colon. Hepatic flexure 4 mm polyp removed with cold snare. Rectosigmoid 3 mm polyp cold forceps. Internal hemorrhoids on retroflexion.', {}).report;
+assert(/Cecum: Normal\.\nAscending colon: Normal\.\nTransverse colon: 4 mm[^\n]*\nDescending colon: Diverticulosis in the descending and sigmoid colon\.\nSigmoid: Diverticulosis in the descending and sigmoid colon\.[^\n]*3 mm[^\n]*\nRectum: Internal hemorrhoids\./.test(ms), ms);
+assert(!/ADDITIONAL FINDINGS/.test(ms), ms); console.log('ok    colon multi-segment sorting');
+const pan = E.generate('Cecum reached. Pandiverticulosis. 5 mm polyp removed with cold snare.', {}).report;
+assert(/Throughout the colon: [^\n]*[Dd]iverticul/.test(pan) && /Location not dictated: 5 mm/.test(pan) && /Sigmoid: Normal\./.test(pan), pan); console.log('ok    colon throughout / unsited lines');
+const mo = E.generate('Esophagus normal. Erythema in the antrum and duodenal bulb, biopsied. Small hiatal hernia on retroflexion.', {}).report;
+assert(/Stomach: Erythematous mucosa in the gastric antrum and duodenal bulb\.[^\n]*\nDuodenum: Erythematous mucosa in the gastric antrum and duodenal bulb\./.test(mo), mo);
+assert(!/ADDITIONAL FINDINGS/.test(mo), mo); console.log('ok    EGD multi-organ sorting');
 process.exit(fail ? 1 : 0);

@@ -415,6 +415,26 @@ Withdrawal time 9 minutes."></textarea>
     { re: /duoden/i, organ: 'duodenum', name: 'duodenum' },
   ];
 
+  // Every colon segment named in a phrase (for findings that span several segments)
+  const SEG_RE = [
+    ['CECUM', /cecum|cecal|appendiceal orifice|ileocecal valve|\bICV\b/i],
+    ['ASCENDING', /ascending|right colon|right[- ]sided/i],
+    ['TRANSVERSE', /transverse|hepatic flexure|splenic flexure/i],
+    ['DESCENDING', /descending|left colon|left[- ]sided/i],
+    ['SIGMOID', /sigmoid|left colon|left[- ]sided/i],
+    ['RECTUM', /rectum|rectal|\banal\b|anus|perianal|hemorrhoid/i],
+  ];
+  const SEG_NAME = { CECUM: 'cecum', ASCENDING: 'ascending colon', TRANSVERSE: 'transverse colon', DESCENDING: 'descending colon', SIGMOID: 'sigmoid colon', RECTUM: 'rectum' };
+  function colonSegs(t) { return SEG_RE.filter(([, re]) => re.test(t)).map(([k]) => k); }
+  function upperOrgans(t) {
+    const o = [];
+    if (/esophag|z[- ]?line|GE junction|gastro-?esophageal|\bGEJ\b|barrett/i.test(t)) o.push('ESOPHAGUS');
+    if (/stomach|gastric|antrum|antral|body|corpus|incisura|pylor|prepyloric/i.test(t)) o.push('STOMACH');
+    if (/duoden|bulb|\bD2\b|ampulla|papilla/i.test(t)) o.push('DUODENUM');
+    return o;
+  }
+  function listNames(arr) { return arr.length < 2 ? (arr[0] || '') : arr.slice(0, -1).join(', ') + ' and ' + arr[arr.length - 1]; }
+
   function findSite(t) {
     for (const s of SITES) if (s.re.test(t)) return s;
     return null;
@@ -653,7 +673,10 @@ Withdrawal time 9 minutes."></textarea>
       build: (t, s) => {
         const sev = (t.match(/\b(mild|moderate|severe|extensive|scattered|few|many|pan)/i) || [])[1];
         const bleed = /bleed/i.test(t);
-        const where = s && s.name !== 'colon' ? ` in the ${s.name}` : (/\bpan|throughout|entire|diffuse/i.test(t) ? ' throughout the colon' : ' in the colon');
+        const segs = colonSegs(t).filter((k) => k !== 'RECTUM' || /rectum|rectal/i.test(t));
+        const where = /\bpan|throughout|entire|diffuse/i.test(t) ? ' throughout the colon'
+          : segs.length > 1 ? ` in the ${listNames(segs.map((k) => SEG_NAME[k].replace(' colon', ''))).replace(/(ascending|transverse|descending|sigmoid)$/, '$1 colon')}`
+          : s && s.name !== 'colon' ? ` in the ${s.name}` : ' in the colon';
         return { title: cap(`${sev && !/pan/i.test(sev) ? sev.toLowerCase() + ' ' : ''}diverticulosis${where}`), icd: [{ code: bleed ? 'K57.31' : 'K57.30', desc: `Diverticulosis of large intestine without perforation or abscess ${bleed ? 'with' : 'without'} bleeding` }] };
       },
     },
@@ -1292,6 +1315,10 @@ Withdrawal time 9 minutes."></textarea>
     F.FINDINGS = findings.map((f, i) => findingSentence(f, i + 1));
     if (isColon && g.ti && !findings.some((f) => f.site === 'terminal ileum')) { L.push(`- The terminal ileum${g.tiNormal !== false ? ' appeared normal' : ' was examined'}.`); F.FINDINGS.push(`The terminal ileum${g.tiNormal !== false ? ' appeared normal' : ' was examined'}.`); }
     // organ-by-organ fields (empty when nothing dictated, so the template's default text is used)
+    // PLACE records which dictated findings each location field holds, so a finding whose
+    // sentence was reworded for its line is not repeated under ADDITIONAL FINDINGS.
+    const PLACE = {};
+    const mark = (name, pred) => { PLACE[name] = findings.map((f, i) => (pred(f) ? i : -1)).filter((i) => i >= 0); };
     const by = (pred) => findings.filter(pred).map((f) => (f.rule === 'normal' && /^The .+ (was|were) normal$/.test(f.title) ? findingSentence(f).replace(/^The .+? (was|were) normal\./, 'Normal.') : findingSentence(f)));
     if (isColon) {
       F.TERMINAL_ILEUM = by((f) => f.site === 'terminal ileum');
@@ -1299,17 +1326,64 @@ Withdrawal time 9 minutes."></textarea>
       F.RECTUM = by((f) => f.organ === 'rectum' || f.rule === 'hemorrhoids');
       F.COLON = by((f) => f.site !== 'terminal ileum' && f.organ !== 'rectum' && f.rule !== 'hemorrhoids');
       // Segment-by-segment fields
-      const SEG = { cecum: 'CECUM', 'appendiceal orifice': 'CECUM', 'ileocecal valve': 'CECUM', 'ascending colon': 'ASCENDING', 'right colon': 'ASCENDING', 'hepatic flexure': 'TRANSVERSE', 'transverse colon': 'TRANSVERSE', 'splenic flexure': 'TRANSVERSE', 'descending colon': 'DESCENDING', 'left colon': 'DESCENDING', 'sigmoid colon': 'SIGMOID', 'rectosigmoid junction': 'SIGMOID', rectum: 'RECTUM', 'anal canal': 'RECTUM' };
-      const segOf = (f) => (f.rule === 'hemorrhoids' ? 'RECTUM' : SEG[f.site] || null);
-      ['CECUM', 'ASCENDING', 'TRANSVERSE', 'DESCENDING', 'SIGMOID', 'RECTUM'].forEach((k) => { F[k] = by((f) => segOf(f) === k); });
-      F.COLON_GENERAL = by((f) => f.site !== 'terminal ileum' && !segOf(f) && !(f.normal && !f.interventions.length));
+      // Each finding goes on every segment line it names; the line label already gives the location,
+      // so "in the sigmoid colon" is dropped from the sentence on the Sigmoid line.
+      const segsOf = (f) => {
+        if (f.rule === 'hemorrhoids') return ['RECTUM'];
+        if (f.site === 'terminal ileum') return [];
+        if (/\bpan|throughout|entire colon|whole colon|diffuse/i.test(f.source)) return [];
+        const fromText = colonSegs(f.source.replace(/retroflex\w*/ig, ''));
+        if (fromText.length) return fromText;
+        const fs = f.site ? colonSegs(f.site) : [];
+        return fs;
+      };
+      const lineText = (f, k) => {
+        let t = f.rule === 'normal' && !f.interventions.length ? 'Normal.' : findingSentence(f);
+        if (segsOf(f).length === 1) t = t.replace(new RegExp(' in the ' + SEG_NAME[k].replace(' colon', '( colon)?') + '(?=[.,])', 'i'), '');
+        return t;
+      };
+      ['CECUM', 'ASCENDING', 'TRANSVERSE', 'DESCENDING', 'SIGMOID', 'RECTUM'].forEach((k) => {
+        const inSeg = (f) => segsOf(f).includes(k) && !(f.normal && /remainder|entire|whole/i.test(f.title));
+        F[k] = findings.filter(inSeg).map((f) => lineText(f, k));
+        mark(k, inSeg);
+      });
+      F.COLON_GENERAL = by((f) => f.site !== 'terminal ileum' && !segsOf(f).length && /\bpan|throughout|entire colon|whole colon|diffuse/i.test(f.source) && !(f.normal && !f.interventions.length));
+      F.COLON_UNSITED = by((f) => f.site !== 'terminal ileum' && !segsOf(f).length && !/\bpan|throughout|entire colon|whole colon|diffuse/i.test(f.source) && !(f.normal && !f.interventions.length));
     } else {
       // Retroflexion view: anything dictated "on retroflexion", hiatal hernia, cardia and fundus
       const isRetro = (f) => /retroflex/i.test(f.source || '') || f.rule === 'hiatal' || ['gastric cardia', 'gastric fundus'].includes(f.site);
       F.RETROFLEXION = by(isRetro);
-      F.ESOPHAGUS = by((f) => !isRetro(f) && (f.organ === 'esophagus' || (['esophagitis', 'barrett', 'eoe', 'candida'].includes(f.rule) && !f.organ)));
-      F.STOMACH = by((f) => !isRetro(f) && (f.organ === 'stomach' || (!f.organ && !['esophagitis', 'barrett', 'eoe', 'candida'].includes(f.rule))));
-      F.DUODENUM = by((f) => !isRetro(f) && f.organ === 'duodenum');
+      const orgOf = (f) => {
+        const o = upperOrgans(f.source);
+        if (o.length) return o;
+        if (f.organ === 'esophagus' || ['esophagitis', 'barrett', 'eoe', 'candida'].includes(f.rule)) return ['ESOPHAGUS'];
+        if (f.organ === 'duodenum') return ['DUODENUM'];
+        return ['STOMACH'];
+      };
+      // A finding dictated in two organs ("antrum and duodenal bulb") goes on both lines,
+      // and its sentence names every site so neither line reads wrong.
+      const allSites = (f) => {
+        const hits = [];
+        SITES.forEach((st) => {
+          if (!['esophagus', 'stomach', 'duodenum'].includes(st.organ)) return;
+          const m = f.source.match(st.re);
+          if (m && !hits.some((h) => h.name === st.name)) hits.push({ name: st.name, organ: st.organ, at: m.index });
+        });
+        // "duodenal bulb" makes a bare "duodenum" redundant; keep the dictated order
+        return hits.filter((h) => !(h.name === h.organ && hits.some((o) => o !== h && o.organ === h.organ)))
+          .sort((a, b) => a.at - b.at).map((h) => h.name);
+      };
+      const egdText = (f) => {
+        const base = by((x) => x === f)[0];
+        if (orgOf(f).length < 2 || !f.site) return base;
+        const names = allSites(f);
+        if (names.length < 2) return base;
+        return base.replace('in the ' + f.site, 'in the ' + listNames(names));
+      };
+      const egdBy = (org) => { const pr = (f) => !isRetro(f) && orgOf(f).includes(org); mark(org, pr); return findings.filter(pr).map(egdText); };
+      F.ESOPHAGUS = egdBy('ESOPHAGUS');
+      F.STOMACH = egdBy('STOMACH');
+      F.DUODENUM = egdBy('DUODENUM');
     }
     if (findings.length && !findings.some((f) => f.normal && /remainder/i.test(f.title)) && findings.some((f) => !f.normal)) L.push('- The remainder of the examined mucosa appeared normal.');
     L.push('');
@@ -1342,7 +1416,7 @@ Withdrawal time 9 minutes."></textarea>
 
     const codes = codeProcedure(kind, findings, g, ctx);
     const dx = diagnosisCodes(kind, findings, ctx);
-    return { kind, text: L.join('\n'), fields: F, cpt: codes.lines, cptNotes: codes.notes, icd: dx, findings };
+    return { kind, text: L.join('\n'), fields: F, placed: PLACE, cpt: codes.lines, cptNotes: codes.notes, icd: dx, findings };
   }
 
   // =================================================================== ERCP
@@ -1716,7 +1790,7 @@ Withdrawal time 9 minutes."></textarea>
   const FIELD_HELP = {
     common: [['PATIENT', 'Patient name'], ['MRN', 'MRN'], ['DATE', 'Date of service'], ['ENDOSCOPIST', 'Endoscopist'], ['REFERRING', 'Referring physician'], ['SEDATION', 'Sedation'], ['INDICATION', 'Indication(s)'], ['PROCEDURE', 'Procedure name'], ['DESCRIPTION', 'Built procedure narrative'], ['FINDINGS', 'All findings (list)'], ['IMPRESSION', 'Impression (list)'], ['SPECIMENS', 'Specimen jars (list)'], ['RECOMMENDATIONS', 'Suggested recommendations (list)'], ['CPT', 'Suggested CPT codes'], ['ICD', 'Suggested ICD-10 codes']],
     egd: [['EXTENT', 'Extent reached'], ['ESOPHAGUS', 'Esophagus findings'], ['STOMACH', 'Stomach findings'], ['DUODENUM', 'Duodenum findings'], ['RETROFLEXION', 'Retroflexion findings (hiatal hernia, cardia, fundus)']],
-    colonoscopy: [['CECUM', 'Cecum'], ['ASCENDING', 'Ascending colon'], ['TRANSVERSE', 'Transverse colon (incl. flexures)'], ['DESCENDING', 'Descending colon'], ['SIGMOID', 'Sigmoid'], ['RECTUM', 'Rectum / anus'], ['COLON_GENERAL', 'Whole-colon findings'], ['EXTENT', 'Extent reached'], ['PREP', 'Prep sentence'], ['PREP_SCORE', 'Prep score'], ['WITHDRAWAL', 'Withdrawal time'], ['TERMINAL_ILEUM', 'Terminal ileum findings'], ['COLON', 'Colon findings'], ['RECTUM', 'Rectum / anal findings']],
+    colonoscopy: [['CECUM', 'Cecum'], ['ASCENDING', 'Ascending colon'], ['TRANSVERSE', 'Transverse colon (incl. flexures)'], ['DESCENDING', 'Descending colon'], ['SIGMOID', 'Sigmoid'], ['RECTUM', 'Rectum / anus'], ['COLON_GENERAL', 'Whole-colon findings'], ['COLON_UNSITED', 'Findings with no location dictated'], ['EXTENT', 'Extent reached'], ['PREP', 'Prep sentence'], ['PREP_SCORE', 'Prep score'], ['WITHDRAWAL', 'Withdrawal time'], ['TERMINAL_ILEUM', 'Terminal ileum findings'], ['COLON', 'Colon findings'], ['RECTUM', 'Rectum / anal findings']],
     ercp: [['CANNULATION', 'Cannulation'], ['FLUORO', 'Fluoroscopy time'], ['INDOMETHACIN', 'Indomethacin sentence'], ['PAPILLA', 'Papilla / sphincterotomy'], ['BILE_DUCT', 'Bile duct findings'], ['PANCREATIC_DUCT', 'Pancreatic duct findings']],
   };
 
@@ -1811,6 +1885,7 @@ Descending colon: {{DESCENDING|Normal.}}
 Sigmoid: {{SIGMOID|Normal.}}
 Rectum: {{RECTUM|Normal.}}
 [[Throughout the colon: {{COLON_GENERAL}}
+]][[Location not dictated: {{COLON_UNSITED}}
 ]]
 IMPRESSION:
 {{IMPRESSION#}}
@@ -1923,17 +1998,19 @@ RECOMMENDATIONS:
       return drop ? '' : body;
     });
     const unknown = [];
+    const used = [];
     out = out.split('\n').map((line) => line.replace(TOKEN, (t, name, mod, def, offset) => {
       if (!(name in F)) { unknown.push(name); return def !== undefined ? def : `[${name}?]`; }
       const v = F[name];
       if (fieldEmpty(v)) return def !== undefined ? def : '';
+      used.push(name);
       if (!Array.isArray(v)) return String(v);
       const inline = line.slice(0, offset).trim().length > 0 || mod === '~';
       if (inline) return v.join(' ');
       if (mod === '#') return v.map((x, i) => `${i + 1}. ${x}`).join('\n');
       return v.map((x) => `- ${x}`).join('\n');
     })).join('\n');
-    return { text: out.replace(/\n{3,}/g, '\n\n').trim(), unknown: uniqBy(unknown, (x) => x) };
+    return { text: out.replace(/\n{3,}/g, '\n\n').trim(), unknown: uniqBy(unknown, (x) => x), used };
   }
 
   function codeFields(sec) {
@@ -1949,7 +2026,9 @@ RECOMMENDATIONS:
     const warnings = [];
     if (r.unknown.length) warnings.push(`Template has unknown field(s): ${r.unknown.join(', ')}.`);
     // Never lose a dictated finding: anything not placed by the template is appended.
-    const missing = (F.FINDINGS || []).filter((x) => !r.text.includes(x) && !(/^The terminal ileum (appeared normal|was examined)\.$/.test(x) && /\{\{\s*TERMINAL_ILEUM/.test(tpl)));
+    const placedIdx = new Set();
+    (r.used || []).forEach((n) => ((sec.placed || {})[n] || []).forEach((i) => placedIdx.add(i)));
+    const missing = (F.FINDINGS || []).filter((x, i) => !placedIdx.has(i) && !r.text.includes(x) && !(/^The terminal ileum (appeared normal|was examined)\.$/.test(x) && /\{\{\s*TERMINAL_ILEUM/.test(tpl)));
     let text = r.text;
     if (missing.length && !/\{\{\s*FINDINGS/.test(tpl)) {
       text += '\n\nADDITIONAL FINDINGS:\n' + missing.map((x) => `- ${x}`).join('\n');
