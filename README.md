@@ -1,4 +1,4 @@
-# EndoWriter (prototype v0.4)
+# EndoWriter (prototype v0.5)
 
 Turns dictated EGD and colonoscopy findings into a structured report with
 suggested CPT/HCPCS and ICD-10-CM codes. Supports EGD, colonoscopy and ERCP. Everything runs inside the web page on
@@ -45,6 +45,21 @@ All codes are suggestions for physician and coder review. Rules built in:
 
 Code tables were checked against 2026 references (CMS billing articles,
 2026 GI reimbursement sheets). Re-check each January when CPT/ICD-10 update.
+
+## Send from iPhone to a computer
+1. On the computer open https://panman93.github.io/EndoWriter/#receive (bookmark it).
+   It shows a 12-character pairing code.
+2. On the iPhone: Report › Send to computer › type the code › Send. The phone
+   remembers the pairing for 12 hours, so later cases are one tap.
+3. On the computer, use Copy full report or the per-section Copy buttons and
+   paste into the op report (gMed, Provation, any EHR).
+
+How it is protected: the code never leaves the two devices. Both derive an
+AES-256-GCM key and a random channel name from it (PBKDF2, 150k rounds). The
+report is encrypted on the phone and passed through a public relay (ntfy.sh)
+with caching turned off, so the relay only forwards unreadable data and keeps
+nothing. Received reports live only in the open browser tab. If a hospital
+network blocks ntfy.sh, the computer page says so.
 
 ## Misheard medical words
 Dictation often mishears GI terms ("Colin geogram", "papaya", "billy citron",

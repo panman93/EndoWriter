@@ -1629,7 +1629,7 @@ RECOMMENDATIONS:
     return { PATIENT: ctx.patient || '', MRN: ctx.mrn || '', DATE: ctx.date || '', ENDOSCOPIST: ctx.physician || '', REFERRING: ctx.referring || '', SEDATION: ctx.sedation || (g && g.sedation) || '', INSTRUMENT: ctx.instrument || '' };
   }
 
-  const API = { autocorrect, CORRECTIONS, TEMPLATES, FIELD_HELP, renderTemplate, generate, parse, segment, INDICATIONS, normalizeNumbers, detectInterventions, version: '0.4.0' };
+  const API = { autocorrect, CORRECTIONS, TEMPLATES, FIELD_HELP, renderTemplate, generate, parse, segment, INDICATIONS, normalizeNumbers, detectInterventions, version: '0.5.0' };
   if (typeof module !== 'undefined' && module.exports) module.exports = API;
   else root.EndoWriter = API;
 })(typeof window !== 'undefined' ? window : this);
