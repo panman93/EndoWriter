@@ -1,0 +1,8 @@
+{
+  "name": "endowriter",
+  "version": "0.3.0",
+  "private": true,
+  "description": "Turns dictated EGD, colonoscopy and ERCP findings into a structured report with suggested CPT/ICD-10 codes. Runs entirely in the browser.",
+  "scripts": { "test": "node tests/check.js", "build": "node build.js" },
+  "license": "UNLICENSED"
+}

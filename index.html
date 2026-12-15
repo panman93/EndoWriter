@@ -1,0 +1,665 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>EndoWriter</title>
+<meta name="claude:search" content="A dictation tool that turns spoken EGD, colonoscopy and ERCP findings into a structured endoscopy report with suggested CPT and ICD-10 codes. You dictate or type findings, pick payer and indication, and copy the finished report. Clean clinical layout with tabs for dictation, report and codes on phones.">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="EndoWriter">
+<meta name="theme-color" content="#1f5fbf">
+<style>
+  :root {
+    color-scheme: light dark;
+    --bg: light-dark(#f5f6f8,#10141b); --panel: light-dark(#ffffff,#181d27); --ink: light-dark(#1d2433,#e7eaf0); --muted: light-dark(#5d6677,#9aa3b3); --line: light-dark(#dde1e8,#2c3442);
+    --accent: light-dark(#1f5fbf,#6ea2ff); --accent-soft: light-dark(#e8f0fc,#1b2a45); --warn: light-dark(#8a5a00,#f1c46b); --warn-soft: light-dark(#fff6e0,#33290f);
+    --bad: light-dark(#b3261e,#ff8a80); --bad-soft: light-dark(#fdecea,#3a1a18); --ok: light-dark(#1e7a46,#6fd39a); --field: light-dark(#fff,#10141b); --chip: light-dark(#f0f2f5,#232a36);
+  }
+  :root[data-theme=light] { color-scheme: light; } :root[data-theme=dark] { color-scheme: dark; }
+  * { box-sizing: border-box; min-width: 0; }
+  body { margin: 0; overflow-x: clip; -webkit-text-size-adjust: 100%; font: 15px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; color: var(--ink); background: var(--bg); }
+  header { display: flex; align-items: center; gap: 16px; padding: 12px 20px; background: var(--panel); border-bottom: 1px solid var(--line); }
+  header h1 { font-size: 18px; margin: 0; }
+  header .tag { font-size: 12px; color: var(--muted); }
+  .privacy { margin-left: auto; font-size: 12px; color: var(--ok); }
+  main { display: grid; grid-template-columns: minmax(320px, 1fr) minmax(380px, 1.25fr); gap: 16px; padding: 16px 20px; }
+  @media (max-width: 1000px) { main { grid-template-columns: 1fr; } }
+  section.card { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 14px 16px; margin-bottom: 16px; }
+  section.card h2 { font-size: 13px; text-transform: uppercase; letter-spacing: .05em; color: var(--muted); margin: 0 0 10px; }
+  label { display: block; font-size: 12px; color: var(--muted); margin: 8px 0 3px; }
+  input, select, textarea { width: 100%; font: inherit; padding: 7px 9px; border: 1px solid var(--line); border-radius: 6px; background: var(--field); color: var(--ink); font-size: 16px; }
+  textarea { resize: vertical; }
+  .row { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  .row3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 10px; }
+  .seg { display: inline-flex; border: 1px solid var(--line); border-radius: 6px; overflow: hidden; }
+  .seg button { border: 0; background: var(--field); min-height: 40px; padding: 6px 12px; font: inherit; cursor: pointer; color: var(--ink); }
+  .seg button.on { background: var(--accent); color: #fff; }
+  .btn { min-height: 40px; border: 1px solid var(--line); background: var(--field); border-radius: 6px; padding: 7px 12px; font: inherit; cursor: pointer; color: var(--ink); }
+  .btn.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+  .btn:disabled { opacity: .5; cursor: default; }
+  .mic { display: flex; align-items: center; gap: 12px; margin-bottom: 10px; }
+  .mic button { width: 56px; height: 56px; border-radius: 50%; border: 0; background: var(--accent); color: #fff; font-size: 22px; cursor: pointer; flex: none; }
+  .mic button.live { background: var(--bad); animation: pulse 1.4s infinite; }
+  @keyframes pulse { 0%{box-shadow:0 0 0 0 rgba(179,38,30,.45)} 70%{box-shadow:0 0 0 14px rgba(179,38,30,0)} 100%{box-shadow:0 0 0 0 rgba(179,38,30,0)} }
+  .mic .status { font-size: 13px; color: var(--muted); }
+  #interim { min-height: 1.4em; font-style: italic; color: var(--muted); font-size: 13px; }
+  #dictation { min-height: 220px; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 14px; }
+  #report { min-height: 520px; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 13px; line-height: 1.5; white-space: pre-wrap; }
+  .toolbar { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 10px; align-items: center; }
+  .toolbar .spacer { flex: 1; }
+  .notice { border-radius: 6px; padding: 8px 10px; font-size: 13px; margin: 6px 0; }
+  .notice.warn { background: var(--warn-soft); color: var(--warn); }
+  .notice.bad { background: var(--bad-soft); color: var(--bad); }
+  .notice.info { background: var(--accent-soft); color: var(--accent); }
+  table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  th, td { text-align: left; padding: 6px 6px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  th { color: var(--muted); font-weight: 600; font-size: 12px; }
+  td.code { font-family: ui-monospace, Menlo, monospace; font-weight: 600; white-space: nowrap; }
+  .mod { display: inline-block; background: var(--accent-soft); color: var(--accent); border-radius: 4px; padding: 0 5px; margin-left: 4px; font-size: 12px; }
+  .pending { color: var(--warn); }
+  ul.notes { margin: 8px 0 0; padding-left: 18px; font-size: 12.5px; color: var(--muted); }
+  details summary { cursor: pointer; color: var(--accent); font-size: 13px; }
+  .tips { font-size: 13px; color: var(--muted); }
+  .tips code { background: var(--chip); padding: 1px 4px; border-radius: 3px; color: var(--ink); }
+  .disclaimer { font-size: 12px; color: var(--muted); border-top: 1px solid var(--line); padding-top: 8px; margin-top: 10px; }
+  .proc-h { font-weight: 600; margin: 12px 0 4px; }
+  .tabs { display: none; }
+  .chips { display: flex; gap: 6px; flex-wrap: wrap; margin: 8px 0; }
+  .chips button { border: 1px solid var(--line); background: var(--chip); color: var(--ink); border-radius: 16px; padding: 6px 11px; font: inherit; font-size: 14px; min-height: 36px; cursor: pointer; }
+  #iosTip { display: none; }
+  #tplText { min-height: 340px; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 13.5px; line-height: 1.45; }
+  .fields { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0; }
+  .fields button { border: 1px dashed var(--accent); background: var(--accent-soft); color: var(--accent); border-radius: 6px; padding: 4px 8px; font: 13px ui-monospace, Menlo, monospace; min-height: 34px; cursor: pointer; }
+  .switch { display: flex; align-items: center; gap: 8px; font-size: 14px; margin: 8px 0; }
+  .switch input { width: 22px; height: 22px; }
+  .saved { font-size: 12px; color: var(--ok); }
+  .sec { border-top: 1px solid var(--line); padding: 10px 0; }
+  .sec:first-of-type { border-top: 0; }
+  .sec-h { display: flex; align-items: center; gap: 8px; }
+  .sec-h b { flex: 1; font-size: 14px; }
+  .sec-h .btn { min-height: 40px; padding: 6px 14px; }
+  .sec pre { margin: 6px 0 0; white-space: pre-wrap; font: 13px/1.45 ui-monospace, Menlo, monospace; color: var(--muted); max-height: 9.5em; overflow: auto; }
+  .sec-h .btn.done { background: var(--ok); border-color: var(--ok); color: #fff; }
+  .ios #iosTip { display: block; }
+  @media (max-width: 1000px) {
+    header { padding: 10px 14px; flex-wrap: wrap; gap: 4px 12px; }
+    header .tag { display: none; }
+    main { padding: 0 10px 24px; gap: 0; }
+    .tabs { display: flex; position: sticky; top: 0; z-index: 5; background: var(--bg); padding: 8px 10px; gap: 6px; border-bottom: 1px solid var(--line); }
+    .tabs { gap: 4px; } .tabs button { flex: 1; padding: 0 4px; font-size: 15px; min-height: 44px; border: 1px solid var(--line); background: var(--panel); color: var(--ink); border-radius: 8px; font: inherit; font-weight: 600; }
+    .tabs button.on { background: var(--accent); border-color: var(--accent); color: #fff; }
+    .tabs .badge { display: inline-block; min-width: 18px; padding: 0 5px; margin-left: 4px; border-radius: 9px; background: var(--bad); color: #fff; font-size: 12px; }
+    [data-pane] { display: none; } body[data-tab="dictate"] [data-pane="dictate"], body[data-tab="report"] [data-pane="report"], body[data-tab="codes"] [data-pane="codes"], body[data-tab="templates"] [data-pane="templates"] { display: block; }
+    section.card { margin: 10px 0 0; padding: 12px; }
+    .row { grid-template-columns: 1fr; gap: 0; }
+    #dictation { min-height: 40vh; }
+    #report { min-height: 65vh; }
+    .from { display: none; }
+    .chips { flex-wrap: nowrap; overflow-x: auto; padding-bottom: 4px; -webkit-overflow-scrolling: touch; }
+    .chips button { flex: none; }
+  }
+  @media print {
+    header, .no-print, #left { display: none !important; }
+    main { display: block; padding: 0; }
+    section.card { border: 0; padding: 0; }
+    #report { border: 0; min-height: 0; height: auto !important; }
+  }
+</style>
+</head>
+<body>
+<header>
+  <h1>EndoWriter</h1>
+  <span class="tag">Dictated EGD, colonoscopy &amp; ERCP reports · prototype v<span id="ver"></span></span>
+  <span class="privacy" title="Report text and codes are generated by code in this page. Nothing is uploaded.">● Runs in your browser only</span>
+</header>
+
+<nav class="tabs no-print" id="tabs"><button data-t="dictate" class="on">Dictate</button><button data-t="report">Report</button><button data-t="codes">Codes</button><button data-t="templates">Templates</button></nav>
+<main>
+  <div id="left">
+    <section class="card" data-pane="dictate">
+      <h2>Procedure</h2>
+      <div class="toolbar">
+        <div class="seg" id="procSeg">
+          <button data-v="auto" class="on">Auto</button>
+          <button data-v="egd">EGD</button>
+          <button data-v="colonoscopy">Colonoscopy</button>
+          <button data-v="both">Both</button>
+          <button data-v="ercp">ERCP</button>
+        </div>
+        <div class="seg" id="payerSeg" title="Changes screening modifiers and G-codes">
+          <button data-v="medicare" class="on">Medicare</button>
+          <button data-v="commercial">Commercial</button>
+        </div>
+      </div>
+      <div class="row">
+        <div id="egdIndWrap">
+          <label for="egdInd">EGD indication</label>
+          <select id="egdInd"></select>
+          <input id="egdIndOther" placeholder="Other / additional indication" style="margin-top:6px">
+        </div>
+        <div id="ercpIndWrap" style="display:none">
+          <label for="ercpInd">ERCP indication</label>
+          <select id="ercpInd"></select>
+          <input id="ercpIndOther" placeholder="Other / additional indication" style="margin-top:6px">
+        </div>
+        <div id="colIndWrap">
+          <label for="colInd">Colonoscopy indication</label>
+          <select id="colInd"></select>
+          <input id="colIndOther" placeholder="Other / additional indication" style="margin-top:6px">
+        </div>
+      </div>
+      <details style="margin-top:10px">
+        <summary>Patient and procedure details (optional)</summary>
+        <div class="row">
+          <div><label for="patient">Patient</label><input id="patient" autocomplete="off"></div>
+          <div><label for="mrn">MRN</label><input id="mrn" autocomplete="off"></div>
+        </div>
+        <div class="row">
+          <div><label for="dos">Date of service</label><input id="dos" type="date"></div>
+          <div><label for="referring">Referring physician</label><input id="referring"></div>
+        </div>
+        <div class="row">
+          <div><label for="physician">Endoscopist (saved)</label><input id="physician"></div>
+          <div><label for="sedation">Sedation (saved)</label><input id="sedation" placeholder="e.g., MAC with propofol by anesthesia"></div>
+        </div>
+        <p class="tips">Patient name and MRN are never saved. Endoscopist and sedation defaults are saved in this browser only.</p>
+      </details>
+    </section>
+
+    <section class="card" data-pane="dictate">
+      <h2>Dictation</h2>
+      <div class="notice info" id="iosTip">Tap the box below, then tap the <b>microphone on the keyboard</b> to dictate. Say “next” between findings. To keep speech on your phone, check Settings › General › Keyboard: the note under Enable Dictation says whether dictation is processed on the iPhone.</div>
+      <div class="mic no-print" id="micRow">
+        <button id="micBtn" title="Start / stop dictation (Alt+M)">🎤</button>
+        <div>
+          <div class="status" id="micStatus">Click the microphone to dictate, or type below.</div>
+          <div id="interim"></div>
+        </div>
+      </div>
+      <div id="speechNotice"></div>
+      <textarea id="dictation" placeholder="One finding per line. Say &quot;next&quot; to start a new finding.
+
+Example:
+Cecum reached, landmarks photographed. Boston 3 3 3.
+Sigmoid colon 6 mm sessile polyp removed with cold snare, retrieved.
+Grade 2 internal hemorrhoids on retroflexion.
+Withdrawal time 9 minutes."></textarea>
+      <div class="chips no-print" id="chips"></div>
+      <div class="toolbar" style="margin-top:8px">
+        <button class="btn" id="exColon">Load colonoscopy example</button>
+        <button class="btn" id="exEgd">Load EGD example</button>
+        <button class="btn" id="exErcp">Load ERCP example</button>
+        <span class="spacer"></span>
+        <button class="btn" id="clearBtn">Clear / new patient</button>
+      </div>
+      <div id="unparsed"></div>
+      <details class="tips" style="margin-top:8px">
+        <summary>What to say</summary>
+        <p><b>Start each finding with the location or say <code>next</code> between findings.</b> Pauses also start a new line.</p>
+        <ul>
+          <li><b>Quality:</b> <code>cecum reached, landmarks photographed</code>, <code>terminal ileum intubated, normal</code>, <code>Boston 3 3 2</code>, <code>withdrawal time 9 minutes</code></li>
+          <li><b>Polyps:</b> <code>ascending colon 8 millimeter sessile polyp, cold snare, retrieved</code>; <code>two 3 mm polyps in the rectum removed with cold forceps</code>; <code>25 mm flat polyp Paris 0-IIa, EMR, 3 clips, retrieved</code>; <code>tattoo placed distal</code></li>
+          <li><b>Colon:</b> <code>moderate diverticulosis in the sigmoid</code>, <code>grade 2 internal hemorrhoids</code>, <code>mass in the sigmoid, 50 percent circumference, biopsied and tattooed</code>, <code>random biopsies for microscopic colitis</code></li>
+          <li><b>EGD:</b> <code>LA grade B esophagitis</code>, <code>Barrett's C2 M4, biopsied</code>, <code>3 cm hiatal hernia</code>, <code>Schatzki ring dilated with 18 mm balloon</code>, <code>antrum erythema, biopsied for H pylori</code>, <code>duodenum normal, biopsies for celiac</code>, <code>large esophageal varices, banded with 5 bands</code>, <code>duodenal bulb ulcer with visible vessel, epinephrine and 2 clips for hemostasis</code></li>
+          <li><b>ERCP:</b> <code>deep biliary cannulation achieved with sphincterotome and wire</code>, <code>3 stones in the CBD, the largest 10 mm</code>, <code>biliary sphincterotomy</code>, <code>balloon sweep, duct cleared</code>, <code>mechanical lithotripsy</code>, <code>2 cm distal CBD stricture, brushings</code>, <code>10 mm by 6 cm fully covered metal stent placed</code>, <code>10 French 7 cm plastic stent</code>, <code>5 French 3 cm pancreatic duct stent</code>, <code>two plastic stents exchanged</code>, <code>SpyGlass cholangioscopy with biopsies</code>, <code>unable to cannulate</code>, <code>fluoroscopy time 4 minutes</code></li>
+          <li><b>Problems:</b> <code>unable to advance beyond the hepatic flexure due to poor prep</code>, <code>procedure discontinued for hypoxia</code></li>
+          <li><b>Clips:</b> clips are treated as prophylactic unless you mention bleeding/hemostasis in the same finding.</li>
+        </ul>
+      </details>
+    </section>
+
+    <section class="card" data-pane="templates" id="tplCard">
+      <h2>My templates</h2>
+      <p class="tips" style="margin-top:0">Set up each report the way you write it. Dictated findings fill the fields in <code>{{ }}</code>; text after <code>|</code> is what prints when you dictate nothing for that part (your "normal" wording).</p>
+      <div class="toolbar">
+        <div class="seg" id="tplSeg">
+          <button data-v="egd" class="on">EGD</button>
+          <button data-v="colonoscopy">Colonoscopy</button>
+          <button data-v="ercp">ERCP</button>
+        </div>
+      </div>
+      <label class="switch"><input type="checkbox" id="tplOn"> Use my template for <span id="tplName">EGD</span> reports</label>
+      <div class="toolbar">
+        <select id="tplPreset" style="width:auto;flex:1"></select>
+        <button class="btn" id="tplLoad">Start from this</button>
+      </div>
+      <textarea id="tplText" spellcheck="false"></textarea>
+      <div class="tips">Tap a field to insert it where the cursor is:</div>
+      <div class="fields" id="tplFields"></div>
+      <div class="toolbar">
+        <button class="btn" id="tplCopy">Copy template</button>
+        <button class="btn" id="tplPreview">Preview with example</button>
+        <span class="spacer"></span>
+        <span class="saved" id="tplSaved"></span>
+      </div>
+      <details class="tips">
+        <summary>Template rules</summary>
+        <ul>
+          <li><code>{{STOMACH}}</code> is replaced by what you dictated about the stomach. <code>{{STOMACH|Normal mucosa.}}</code> prints "Normal mucosa." when you said nothing about it.</li>
+          <li>A list (findings, impression, recommendations, specimens) on its own line prints as "- " bullets; <code>{{IMPRESSION#}}</code> numbers it; after other text on the same line it is joined into one paragraph.</li>
+          <li>Wrap optional parts in <code>[[ ]]</code>: <code>[[SPECIMENS:</code> … <code>{{SPECIMENS}}]]</code> disappears when there are no specimens.</li>
+          <li>Any finding your template has no place for is added under ADDITIONAL FINDINGS, so nothing is lost.</li>
+          <li>Templates are saved in this browser on this device only. Use Copy template to move one to another device and paste it there.</li>
+        </ul>
+      </details>
+    </section>
+  </div>
+
+  <div id="right">
+    <section class="card" data-pane="report">
+      <h2>Report</h2>
+      <div class="toolbar no-print">
+        <button class="btn primary" id="copyBtn">Copy report</button>
+        <button class="btn" id="copyAllBtn">Copy report + codes</button>
+        <button class="btn" id="copyCodesBtn">Copy codes</button>
+        <button class="btn" id="toSections">Copy by section ↓</button>
+        <button class="btn" id="printBtn">Print / PDF</button>
+        <span class="spacer"></span>
+        <label style="margin:0;display:flex;gap:6px;align-items:center;font-size:12px"><input type="checkbox" id="lockReport" style="width:auto"> Lock my edits</label>
+      </div>
+      <div id="warnings" class="no-print"></div>
+      <textarea id="report" spellcheck="true"></textarea>
+    </section>
+
+    <section class="card" data-pane="report" id="secCard">
+      <h2>Copy by section <span style="text-transform:none;letter-spacing:0;font-weight:normal">— for gMed, Provation and other boxed EHR fields</span></h2>
+      <div class="toolbar">
+        <div class="seg" id="listSeg" title="How lists are written when copied">
+          <button data-v="bullet">Bullets</button>
+          <button data-v="number">Numbered</button>
+          <button data-v="plain">Lines</button>
+          <button data-v="para">Paragraph</button>
+        </div>
+      </div>
+      <div id="sections"><p class="tips">Sections appear here as you dictate.</p></div>
+    </section>
+
+    <section class="card" data-pane="codes">
+      <h2>Suggested codes <span style="text-transform:none;letter-spacing:0;font-weight:normal">— review before billing</span></h2>
+      <div id="codes"></div>
+      <p class="disclaimer">Codes are suggestions generated from the dictation and need physician and coder review. Pathology, payer policy, NCCI edits and local MAC rules can change the correct codes. CPT® is a registered trademark of the American Medical Association; descriptions here are abbreviated paraphrases.</p>
+    </section>
+  </div>
+</main>
+
+<script src="engine.js"></script>
+<script>
+(function () {
+  const E = window.EndoWriter;
+  const $ = (id) => document.getElementById(id);
+  $('ver').textContent = E.version;
+
+  const state = { procedure: 'auto', payer: 'medicare', lastAuto: '' };
+  const framed = (() => { try { return window.self !== window.top; } catch (e) { return true; } })();
+  const isIOS = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  if (isIOS) document.body.classList.add('ios');
+  const store = { get(k) { try { return localStorage.getItem(k); } catch (e) { return null; } }, set(k, v) { try { localStorage.setItem(k, v); } catch (e) {} } };
+  if (framed) $('printBtn').style.display = 'none';
+
+  // ---------- phone tabs
+  document.body.dataset.tab = 'dictate';
+  $('tabs').addEventListener('click', (e) => {
+    const b = e.target.closest('button'); if (!b) return;
+    [...$('tabs').children].forEach((x) => x.classList.toggle('on', x === b));
+    document.body.dataset.tab = b.dataset.t; window.scrollTo(0, 0);
+  });
+
+  // ---------- quick phrases (append to dictation)
+  const CHIP_SETS = {
+    ercp: ['next', 'deep biliary cannulation achieved with sphincterotome and wire', 'biliary sphincterotomy performed', 'balloon sweep, duct cleared', 'cholangiogram normal, no filling defects', '10 French 7 cm plastic stent placed into the CBD', 'pancreatic duct stent placed', 'brushings obtained', 'fluoroscopy time  minutes', 'rectal indomethacin given'],
+  };
+  let chipSet = 'lumen';
+  function setChips(name) {
+    if (name === chipSet) return; chipSet = name;
+    CHIPS = name === 'ercp' ? CHIP_SETS.ercp : CHIPS_LUMEN;
+  $('chips').innerHTML = CHIPS.map((c, i) => `<button type="button" data-i="${i}">${c === 'next' ? 'Next finding ↵' : c.replace('  ', ' _ ')}</button>`).join('');
+  }
+  let CHIPS = ['next', 'cecum reached, landmarks photographed', 'terminal ileum intubated, normal', 'Boston 3 3 3', 'withdrawal time  minutes', 'cold snare, retrieved', 'cold forceps', 'grade 1 internal hemorrhoids on retroflexion', 'diverticulosis in the sigmoid colon', 'Z line regular', 'duodenum normal', 'biopsied for H pylori'];
+  const CHIPS_LUMEN = CHIPS;
+  $('chips').innerHTML = CHIPS.map((c, i) => `<button type="button" data-i="${i}">${c === 'next' ? 'Next finding ↵' : c.replace('  ', ' _ ')}</button>`).join('');
+  $('chips').addEventListener('click', (e) => {
+    const b = e.target.closest('button'); if (!b) return;
+    const c = CHIPS[+b.dataset.i]; const box = $('dictation');
+    if (c === 'next') box.value = box.value.replace(/\s*$/, '') + '\n';
+    else {
+      const sep = !box.value.trim() || /\n$/.test(box.value) ? '' : (/[,.]\s*$/.test(box.value) ? ' ' : ', ');
+      box.value = box.value.replace(/[ \t]*$/, '') + sep + c;
+      if (c.includes('  ')) { const pos = box.value.lastIndexOf('  ') + 1; box.focus(); box.setSelectionRange(pos, pos); }
+    }
+    render();
+  });
+
+  // ---------- setup controls
+  function fillSelect(sel, list, def) {
+    sel.innerHTML = '<option value="">— select —</option>' + list.map((x) => `<option value="${x.id}">${x.label}</option>`).join('');
+    if (def) sel.value = def;
+  }
+  fillSelect($('egdInd'), E.INDICATIONS.egd);
+  fillSelect($('colInd'), E.INDICATIONS.colonoscopy, 'screen_avg');
+  fillSelect($('ercpInd'), E.INDICATIONS.ercp);
+
+  function segControl(id, key) {
+    $(id).addEventListener('click', (e) => {
+      const b = e.target.closest('button'); if (!b) return;
+      [...$(id).children].forEach((x) => x.classList.toggle('on', x === b));
+      state[key] = b.dataset.v; render();
+    });
+  }
+  segControl('procSeg', 'procedure');
+  segControl('payerSeg', 'payer');
+
+  ['physician', 'sedation'].forEach((k) => {
+    $(k).value = store.get('endowriter.' + k) || '';
+    $(k).addEventListener('input', () => { store.set('endowriter.' + k, $(k).value); render(); });
+  });
+  $('dos').valueAsDate = new Date();
+  ['patient', 'mrn', 'dos', 'referring', 'egdInd', 'colInd', 'ercpInd', 'egdIndOther', 'colIndOther', 'ercpIndOther'].forEach((k) => $(k).addEventListener('input', render));
+  ['egdInd', 'colInd', 'ercpInd'].forEach((k) => $(k).addEventListener('change', render));
+
+  // ---------- rendering
+  let timer = null;
+  $('dictation').addEventListener('input', () => { clearTimeout(timer); timer = setTimeout(render, 250); });
+
+  function esc(s) { return String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c])); }
+
+  let last = null;
+  function render() {
+    const text = $('dictation').value;
+    const ctx = {
+      procedure: state.procedure, payer: state.payer,
+      indications: { egd: $('egdInd').value, colonoscopy: $('colInd').value, ercp: $('ercpInd').value },
+      indicationOther: { egd: $('egdIndOther').value.trim(), colonoscopy: $('colIndOther').value.trim(), ercp: $('ercpIndOther').value.trim() },
+      patient: $('patient').value.trim(), mrn: $('mrn').value.trim(), date: $('dos').value,
+      physician: $('physician').value.trim(), referring: $('referring').value.trim(), sedation: $('sedation').value.trim(),
+      templates: activeTemplates(),
+    };
+    const showErcp = state.procedure === 'ercp';
+    $('ercpIndWrap').style.display = showErcp ? '' : 'none';
+    $('egdIndWrap').style.display = showErcp ? 'none' : '';
+    $('colIndWrap').style.display = showErcp ? 'none' : '';
+    setChips(showErcp ? 'ercp' : 'lumen');
+    if (!text.trim()) {
+      $('report').value = ''; $('codes').innerHTML = '<p class="tips">Codes appear here as you dictate.</p>';
+      $('warnings').innerHTML = ''; $('unparsed').innerHTML = ''; last = null; return;
+    }
+    const r = E.generate(text, ctx);
+    last = r;
+    const kinds = r.sections.map((s) => s.kind);
+    if (kinds.includes('ercp') && !showErcp) { $('ercpIndWrap').style.display = ''; $('egdIndWrap').style.display = 'none'; $('colIndWrap').style.display = 'none'; setChips('ercp'); }
+    if (kinds.includes('ercp') && !$('ercpInd').value && !$('ercpIndOther').value) r.warnings.unshift('Select an ERCP indication.');
+    $('egdIndWrap').style.opacity = kinds.includes('egd') ? 1 : .55;
+    $('colIndWrap').style.opacity = kinds.includes('colonoscopy') ? 1 : .55;
+
+    if (!$('lockReport').checked) { $('report').value = r.report; state.lastAuto = r.report; }
+
+    const w = r.warnings.map((x) => `<div class="notice warn">${esc(x)}</div>`);
+    if (kinds.includes('egd') && !$('egdInd').value && !$('egdIndOther').value) w.unshift('<div class="notice warn">Select an EGD indication.</div>');
+    if (kinds.includes('colonoscopy') && !$('colInd').value && !$('colIndOther').value) w.unshift('<div class="notice warn">Select a colonoscopy indication.</div>');
+    $('warnings').innerHTML = w.join('');
+    const tb = $('tabs').children;
+    tb[1].innerHTML = 'Report' + (w.length || r.unparsed.length ? `<span class="badge">${w.length + r.unparsed.length}</span>` : '');
+    tb[2].innerHTML = 'Codes' + (r.sections.reduce((n, s) => n + s.cpt.length, 0) ? `<span class="badge" style="background:var(--accent)">${r.sections.reduce((n, s) => n + s.cpt.length, 0)}</span>` : '');
+
+    $('unparsed').innerHTML = r.unparsed.length
+      ? `<div class="notice bad"><b>Not understood (left out of the report):</b><br>${r.unparsed.map(esc).join('<br>')}</div>` : '';
+
+    let html = '';
+    r.sections.forEach((s) => {
+      html += `<div class="proc-h">${({ egd: 'EGD', colonoscopy: 'Colonoscopy', ercp: 'ERCP' })[s.kind]}</div>`;
+      html += '<table><thead><tr><th>CPT / HCPCS</th><th>Description</th><th>Modifiers</th></tr></thead><tbody>';
+      s.cpt.forEach((c) => { html += `<tr><td class="code">${esc(c.code)}${c.note ? `<div style="font-weight:400;font-size:12px;color:var(--muted)">${esc(c.note)}</div>` : ''}</td><td>${esc(c.desc)}</td><td>${c.mods.map((m) => `<span class="mod">${esc(m)}</span>`).join('') || '—'}</td></tr>`; });
+      html += '</tbody></table>';
+      html += '<table style="margin-top:8px"><thead><tr><th>ICD-10-CM</th><th>Description</th><th class="from">From</th></tr></thead><tbody>';
+      s.icd.forEach((c, i) => {
+        const pend = /^\(/.test(c.code);
+        html += `<tr><td class="code ${pend ? 'pending' : ''}">${i + 1}. ${esc(c.code)}</td><td>${esc(c.desc)}${c.alt ? `<br><span class="pending">After pathology: ${esc(c.alt)}</span>` : ''}</td><td class="from" style="color:var(--muted)">${esc(c.from || '')}</td></tr>`;
+      });
+      if (!s.icd.length) html += '<tr><td colspan="3" class="tips">No diagnosis codes yet. Select an indication.</td></tr>';
+      html += '</tbody></table>';
+      if (s.cptNotes.length) html += `<ul class="notes">${s.cptNotes.map((n) => `<li>${esc(n)}</li>`).join('')}</ul>`;
+    });
+    $('codes').innerHTML = html;
+    renderSections(r);
+  }
+
+  // ---------- copy by section
+  let listStyle = store.get('endowriter.listStyle') || 'number';
+  [...$('listSeg').children].forEach((x) => x.classList.toggle('on', x.dataset.v === listStyle));
+  $('listSeg').addEventListener('click', (e) => {
+    const b = e.target.closest('button'); if (!b) return;
+    listStyle = b.dataset.v; store.set('endowriter.listStyle', listStyle);
+    [...$('listSeg').children].forEach((x) => x.classList.toggle('on', x === b)); render();
+  });
+  function fmtList(v) {
+    const a = (Array.isArray(v) ? v : [v]).filter((x) => x !== undefined && x !== null && String(x).trim());
+    if (listStyle === 'para') return a.join(' ');
+    if (listStyle === 'plain' || a.length === 1) return a.join('\n');
+    if (listStyle === 'number') return a.map((x, i) => `${i + 1}. ${x}`).join('\n');
+    return a.map((x) => `- ${x}`).join('\n');
+  }
+  let secTexts = [];
+  function renderSections(r) {
+    secTexts = [];
+    const blocks = [];
+    const add = (title, text) => { if (!text || !String(text).trim()) return; secTexts.push(text); blocks.push({ title, text, i: secTexts.length - 1 }); };
+    const multi = r.sections.length > 1;
+    r.sections.forEach((s) => {
+      const F = s.fields || {}; const P = multi ? ({ egd: 'EGD: ', colonoscopy: 'Colonoscopy: ', ercp: 'ERCP: ' })[s.kind] : '';
+      add(P + 'Indications', [F.INDICATION, ...s.icd.filter((c) => c.from === 'Indication').map((c) => `${c.code} ${c.desc}`)].filter(Boolean).length ? F.INDICATION : '');
+      if (s.kind === 'colonoscopy') add(P + 'Extent, prep and withdrawal', [F.EXTENT && `Extent: ${F.EXTENT}.`, F.PREP, F.WITHDRAWAL && `Withdrawal time: ${F.WITHDRAWAL}.`].filter(Boolean).join('\n'));
+      if (s.kind === 'ercp') add(P + 'Cannulation and fluoroscopy', [F.CANNULATION, F.FLUORO && `Fluoroscopy time: ${F.FLUORO}.`, F.INDOMETHACIN].filter(Boolean).join('\n'));
+      add(P + 'Procedure description', F.DESCRIPTION);
+      const organs = { egd: [['ESOPHAGUS', 'Esophagus'], ['STOMACH', 'Stomach'], ['DUODENUM', 'Duodenum']], colonoscopy: [['TERMINAL_ILEUM', 'Terminal ileum'], ['COLON', 'Colon'], ['RECTUM', 'Rectum / anus']], ercp: [['PAPILLA', 'Papilla'], ['BILE_DUCT', 'Bile ducts'], ['PANCREATIC_DUCT', 'Pancreatic duct']] }[s.kind];
+      add(P + 'Findings (all)', fmtList(F.FINDINGS || []));
+      organs.forEach(([k, label]) => { if (F[k] && F[k].length) add(P + 'Findings: ' + label, fmtList(F[k])); });
+      add(P + 'Impression', fmtList(F.IMPRESSION || []));
+      add(P + 'Recommendations', fmtList(F.RECOMMENDATIONS || []));
+      add(P + 'Specimens', fmtList(F.SPECIMENS || []));
+      add(P + 'CPT codes (suggested)', s.cpt.map((c) => `${c.code}${c.mods.length ? '-' + c.mods.join('-') : ''}`).join(', '));
+      add(P + 'ICD-10 codes (suggested)', s.icd.filter((c) => !/^\(/.test(c.code)).map((c) => `${c.code} ${c.desc}`).join('\n'));
+    });
+    $('sections').innerHTML = blocks.length ? blocks.map((b) => `<div class="sec"><div class="sec-h"><b>${esc(b.title)}</b><button class="btn" data-i="${b.i}">Copy</button></div><pre>${esc(b.text)}</pre></div>`).join('') : '<p class="tips">Sections appear here as you dictate.</p>';
+  }
+  $('sections').addEventListener('click', async (e) => {
+    const b = e.target.closest('button[data-i]'); if (!b) return;
+    await copy(secTexts[+b.dataset.i], b);
+    b.classList.add('done'); setTimeout(() => b.classList.remove('done'), 1200);
+  });
+
+  function codesText() {
+    if (!last) return '';
+    return last.sections.map((s) => {
+      const k = ({ egd: 'EGD', colonoscopy: 'COLONOSCOPY', ercp: 'ERCP' })[s.kind];
+      const cpt = s.cpt.map((c) => `  ${c.code}${c.mods.length ? ' -' + c.mods.join(' -') : ''}  ${c.desc}`).join('\n');
+      const icd = s.icd.map((c, i) => `  ${i + 1}. ${c.code}  ${c.desc}`).join('\n');
+      return `${k} — SUGGESTED CODES (pending physician/coder review)\nCPT/HCPCS:\n${cpt}\nICD-10-CM:\n${icd}`;
+    }).join('\n\n');
+  }
+
+  async function copy(text, btn) {
+    try { await navigator.clipboard.writeText(text); } catch (e) { const t = document.createElement('textarea'); t.value = text; document.body.appendChild(t); t.select(); document.execCommand('copy'); t.remove(); }
+    const o = btn.textContent; btn.textContent = 'Copied'; setTimeout(() => (btn.textContent = o), 1200);
+  }
+  $('copyBtn').onclick = () => copy($('report').value, $('copyBtn'));
+  $('toSections').onclick = () => $('secCard').scrollIntoView({ behavior: 'smooth' });
+  $('copyCodesBtn').onclick = () => copy(codesText(), $('copyCodesBtn'));
+  $('copyAllBtn').onclick = () => copy($('report').value + '\n\n' + codesText(), $('copyAllBtn'));
+  $('printBtn').onclick = () => window.print();
+  $('report').addEventListener('input', () => { if ($('report').value !== state.lastAuto) $('lockReport').checked = true; });
+  $('lockReport').addEventListener('change', render);
+
+  $('clearBtn').onclick = () => {
+    ['dictation', 'patient', 'mrn', 'referring', 'egdIndOther', 'colIndOther'].forEach((k) => ($(k).value = ''));
+    $('lockReport').checked = false; render();
+  };
+
+  $('exColon').onclick = () => {
+    $('dictation').value = [
+      'Cecum reached, appendiceal orifice and ileocecal valve photographed',
+      'Terminal ileum intubated, normal',
+      'Boston 3 3 2',
+      'Ascending colon 8 millimeter sessile polyp removed with cold snare, retrieved',
+      'Transverse colon two 3 mm polyps removed with cold forceps, retrieved',
+      'Sigmoid colon 15 mm pedunculated polyp removed with hot snare, 2 clips placed, retrieved',
+      'Moderate diverticulosis in the sigmoid colon',
+      'Grade 2 internal hemorrhoids on retroflexion',
+      'Withdrawal time 11 minutes',
+    ].join('\n');
+    setProc('auto');
+    if (!$('colInd').value) $('colInd').value = 'screen_avg';
+    render();
+  };
+  function setProc(v) { [...$('procSeg').children].forEach((x) => x.classList.toggle('on', x.dataset.v === v)); state.procedure = v; }
+  $('exErcp').onclick = () => {
+    $('dictation').value = [
+      'Deep biliary cannulation achieved with sphincterotome and wire',
+      'Cholangiogram showed a dilated CBD to 12 mm with 3 stones, the largest 10 mm',
+      'Biliary sphincterotomy performed',
+      'Stones removed with balloon sweep, duct cleared',
+      'Pancreatogram not obtained',
+      'Fluoroscopy time 4.2 minutes',
+      'Rectal indomethacin given',
+    ].join('\n');
+    const b = [...$('procSeg').children].find((x) => x.dataset.v === 'ercp');
+    [...$('procSeg').children].forEach((x) => x.classList.toggle('on', x === b)); state.procedure = 'ercp';
+    if (!$('ercpInd').value) $('ercpInd').value = 'choledo';
+    render();
+  };
+  $('exEgd').onclick = () => {
+    $('dictation').value = [
+      'Z line regular at 39 cm',
+      'LA grade B esophagitis in the distal esophagus',
+      '3 cm sliding hiatal hernia',
+      'Schatzki ring at the GE junction dilated with 18 mm balloon',
+      'Patchy erythema in the antrum, biopsied for H pylori',
+      'Duodenum normal, random biopsies for celiac',
+    ].join('\n');
+    setProc('auto');
+    if (!$('egdInd').value) $('egdInd').value = 'dysphagia';
+    render();
+  };
+
+  // ---------- speech recognition
+  const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+  let rec = null, listening = false, wantOn = false;
+  const hideMic = (msg) => { $('micRow').style.display = 'none'; $('speechNotice').innerHTML = msg ? `<div class="notice info">${msg}</div>` : ''; };
+  if (isIOS || framed) {
+    // iPhone/iPad: the keyboard's own dictation is the reliable path. In the hosted page the browser mic is blocked anyway.
+    hideMic(isIOS ? '' : 'Type, or use your computer\'s dictation (Windows Win+H, macOS press Fn twice, or Dragon) in the box below.');
+  } else if (!SR) {
+    $('micBtn').disabled = true;
+    $('micStatus').textContent = 'This browser has no built-in speech recognition. Use Chrome or Edge, or your computer\'s dictation (Dragon, Windows Win+H, macOS Fn Fn) into the box below.';
+  } else {
+    rec = new SR();
+    rec.lang = 'en-US'; rec.continuous = true; rec.interimResults = true;
+    let local = false;
+    if ('processLocally' in rec) {
+      try { rec.processLocally = true; local = true; } catch (e) { local = false; }
+    }
+    $('speechNotice').innerHTML = local
+      ? '<div class="notice info">Speech is recognized on this device (on-device mode). The first use may download a speech model.</div>'
+      : '<div class="notice warn">Heads-up: this browser\'s speech recognition may send audio to the browser maker\'s servers. Avoid saying patient identifiers, or use your computer\'s own dictation (e.g., Dragon) into the box.</div>';
+    if (local && SR.available) {
+      SR.available({ langs: ['en-US'], processLocally: true }).then((s) => {
+        if (s === 'downloadable' || s === 'downloading') $('speechNotice').innerHTML = '<div class="notice info">On-device speech model will download the first time you press the microphone.</div>';
+        if (s === 'unavailable') { try { rec.processLocally = false; } catch (e) {} $('speechNotice').innerHTML = '<div class="notice warn">On-device speech is not available here, so audio may be sent to the browser maker\'s servers. Avoid saying patient identifiers.</div>'; }
+      }).catch(() => {});
+    }
+
+    rec.onresult = (ev) => {
+      let interim = '';
+      for (let i = ev.resultIndex; i < ev.results.length; i++) {
+        const r = ev.results[i];
+        if (r.isFinal) {
+          const t = r[0].transcript.trim();
+          if (t) {
+            const box = $('dictation');
+            box.value = box.value.replace(/\s*$/, '') + (box.value.trim() ? '\n' : '') + t;
+            box.scrollTop = box.scrollHeight;
+            render();
+          }
+        } else interim += r[0].transcript;
+      }
+      $('interim').textContent = interim;
+    };
+    rec.onstart = () => { listening = true; $('micBtn').classList.add('live'); $('micStatus').textContent = 'Listening… say "next" between findings. Click again to stop.'; };
+    rec.onend = () => {
+      listening = false; $('interim').textContent = '';
+      if (wantOn) { try { rec.start(); return; } catch (e) {} }
+      $('micBtn').classList.remove('live'); $('micStatus').textContent = 'Stopped. Click the microphone to continue.';
+    };
+    rec.onerror = (e) => {
+      if (e.error === 'no-speech') return;
+      if (e.error === 'not-allowed' || e.error === 'service-not-allowed') wantOn = false;
+      if (e.error === 'language-not-supported' && rec.processLocally && SR.install) {
+        $('micStatus').textContent = 'Downloading on-device speech model…';
+        SR.install({ langs: ['en-US'], processLocally: true }).then(() => { $('micStatus').textContent = 'Model ready. Click the microphone again.'; });
+        wantOn = false; return;
+      }
+      $('micStatus').textContent = 'Microphone error: ' + e.error;
+    };
+    const toggle = () => { if (listening || wantOn) { wantOn = false; rec.stop(); } else { wantOn = true; try { rec.start(); } catch (e) {} } };
+    $('micBtn').onclick = toggle;
+    document.addEventListener('keydown', (e) => { if (e.altKey && (e.key === 'm' || e.key === 'µ')) { e.preventDefault(); toggle(); } });
+  }
+
+  // ---------- templates (saved on this device)
+  let tplKind = 'egd';
+  const TPL_NAMES = { egd: 'EGD', colonoscopy: 'colonoscopy', ercp: 'ERCP' };
+  const tplGet = (k) => store.get('endowriter.tpl.' + k);
+  const tplIsOn = (k) => store.get('endowriter.tplOn.' + k) === '1';
+  function activeTemplates() {
+    const t = {};
+    ['egd', 'colonoscopy', 'ercp'].forEach((k) => { if (tplIsOn(k) && tplGet(k)) t[k] = tplGet(k); });
+    return t;
+  }
+  function showTpl() {
+    const presets = E.TEMPLATES[tplKind];
+    $('tplPreset').innerHTML = Object.keys(presets).map((n) => `<option>${n}</option>`).join('');
+    const start = Object.keys(presets)[1] || Object.keys(presets)[0];
+    $('tplPreset').value = start;
+    $('tplText').value = tplGet(tplKind) || presets[start];
+    $('tplOn').checked = tplIsOn(tplKind);
+    $('tplName').textContent = TPL_NAMES[tplKind];
+    const f = E.FIELD_HELP[tplKind].concat(E.FIELD_HELP.common);
+    $('tplFields').innerHTML = f.map(([n, d]) => `<button type="button" title="${d}" data-f="${n}">${n}</button>`).join('');
+    $('tplSaved').textContent = tplGet(tplKind) ? 'Saved on this device' : 'Not saved yet';
+  }
+  function saveTpl() {
+    store.set('endowriter.tpl.' + tplKind, $('tplText').value);
+    const ok = tplGet(tplKind) === $('tplText').value;
+    $('tplSaved').textContent = ok ? 'Saved on this device' : 'Could not save here (browser storage blocked). Use Copy template to keep it.';
+    $('tplSaved').style.color = ok ? '' : 'var(--bad)';
+  }
+  $('tplSeg').addEventListener('click', (e) => {
+    const b = e.target.closest('button'); if (!b) return;
+    [...$('tplSeg').children].forEach((x) => x.classList.toggle('on', x === b));
+    tplKind = b.dataset.v; showTpl();
+  });
+  let tplTimer = null;
+  $('tplText').addEventListener('input', () => {
+    clearTimeout(tplTimer);
+    tplTimer = setTimeout(() => { saveTpl(); if (!$('tplOn').checked) { $('tplOn').checked = true; store.set('endowriter.tplOn.' + tplKind, '1'); } render(); }, 400);
+  });
+  $('tplOn').addEventListener('change', () => { saveTpl(); store.set('endowriter.tplOn.' + tplKind, $('tplOn').checked ? '1' : '0'); render(); });
+  $('tplLoad').onclick = () => { $('tplText').value = E.TEMPLATES[tplKind][$('tplPreset').value]; saveTpl(); render(); };
+  $('tplFields').addEventListener('click', (e) => {
+    const b = e.target.closest('button'); if (!b) return;
+    const t = $('tplText'); const tok = `{{${b.dataset.f}}}`;
+    const a = t.selectionStart ?? t.value.length, z = t.selectionEnd ?? a;
+    t.value = t.value.slice(0, a) + tok + t.value.slice(z); t.focus(); t.setSelectionRange(a + tok.length, a + tok.length);
+    t.dispatchEvent(new Event('input'));
+  });
+  $('tplCopy').onclick = () => copy($('tplText').value, $('tplCopy'));
+  $('tplPreview').onclick = () => {
+    ({ egd: $('exEgd'), colonoscopy: $('exColon'), ercp: $('exErcp') })[tplKind].click();
+    if (!$('tplOn').checked) { $('tplOn').checked = true; saveTpl(); store.set('endowriter.tplOn.' + tplKind, '1'); render(); }
+    const rb = [...$('tabs').children].find((x) => x.dataset.t === 'report'); if (getComputedStyle($('tabs')).display !== 'none') rb.click(); else $('report').scrollIntoView({ behavior: 'smooth' });
+  };
+  showTpl();
+
+  render();
+})();
+</script>
+</body>
+</html>
