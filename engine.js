@@ -312,7 +312,7 @@
       build: (t, s) => {
         const sev = (t.match(/\b(mild|moderate|severe|extensive|scattered|few|many|pan)/i) || [])[1];
         const bleed = /bleed/i.test(t);
-        const where = s && s.name !== 'colon' ? ` in the ${s.name}` : (/pan/i.test(t) ? ' throughout the colon' : ' in the colon');
+        const where = s && s.name !== 'colon' ? ` in the ${s.name}` : (/\bpan|throughout|entire|diffuse/i.test(t) ? ' throughout the colon' : ' in the colon');
         return { title: cap(`${sev && !/pan/i.test(sev) ? sev.toLowerCase() + ' ' : ''}diverticulosis${where}`), icd: [{ code: bleed ? 'K57.31' : 'K57.30', desc: `Diverticulosis of large intestine without perforation or abscess ${bleed ? 'with' : 'without'} bleeding` }] };
       },
     },
@@ -957,6 +957,11 @@
       if (!F.TERMINAL_ILEUM.length && g.ti) F.TERMINAL_ILEUM = [g.tiNormal !== false ? 'Normal.' : 'Examined.'];
       F.RECTUM = by((f) => f.organ === 'rectum' || f.rule === 'hemorrhoids');
       F.COLON = by((f) => f.site !== 'terminal ileum' && f.organ !== 'rectum' && f.rule !== 'hemorrhoids');
+      // Segment-by-segment fields
+      const SEG = { cecum: 'CECUM', 'appendiceal orifice': 'CECUM', 'ileocecal valve': 'CECUM', 'ascending colon': 'ASCENDING', 'right colon': 'ASCENDING', 'hepatic flexure': 'TRANSVERSE', 'transverse colon': 'TRANSVERSE', 'splenic flexure': 'TRANSVERSE', 'descending colon': 'DESCENDING', 'left colon': 'DESCENDING', 'sigmoid colon': 'SIGMOID', 'rectosigmoid junction': 'SIGMOID', rectum: 'RECTUM', 'anal canal': 'RECTUM' };
+      const segOf = (f) => (f.rule === 'hemorrhoids' ? 'RECTUM' : SEG[f.site] || null);
+      ['CECUM', 'ASCENDING', 'TRANSVERSE', 'DESCENDING', 'SIGMOID', 'RECTUM'].forEach((k) => { F[k] = by((f) => segOf(f) === k); });
+      F.COLON_GENERAL = by((f) => f.site !== 'terminal ileum' && !segOf(f) && !(f.normal && !f.interventions.length));
     } else {
       // Retroflexion view: anything dictated "on retroflexion", hiatal hernia, cardia and fundus
       const isRetro = (f) => /retroflex/i.test(f.source || '') || f.rule === 'hiatal' || ['gastric cardia', 'gastric fundus'].includes(f.site);
@@ -1370,7 +1375,7 @@
   const FIELD_HELP = {
     common: [['PATIENT', 'Patient name'], ['MRN', 'MRN'], ['DATE', 'Date of service'], ['ENDOSCOPIST', 'Endoscopist'], ['REFERRING', 'Referring physician'], ['SEDATION', 'Sedation'], ['INDICATION', 'Indication(s)'], ['PROCEDURE', 'Procedure name'], ['DESCRIPTION', 'Built procedure narrative'], ['FINDINGS', 'All findings (list)'], ['IMPRESSION', 'Impression (list)'], ['SPECIMENS', 'Specimen jars (list)'], ['RECOMMENDATIONS', 'Suggested recommendations (list)'], ['CPT', 'Suggested CPT codes'], ['ICD', 'Suggested ICD-10 codes']],
     egd: [['EXTENT', 'Extent reached'], ['ESOPHAGUS', 'Esophagus findings'], ['STOMACH', 'Stomach findings'], ['DUODENUM', 'Duodenum findings'], ['RETROFLEXION', 'Retroflexion findings (hiatal hernia, cardia, fundus)']],
-    colonoscopy: [['EXTENT', 'Extent reached'], ['PREP', 'Prep sentence'], ['PREP_SCORE', 'Prep score'], ['WITHDRAWAL', 'Withdrawal time'], ['TERMINAL_ILEUM', 'Terminal ileum findings'], ['COLON', 'Colon findings'], ['RECTUM', 'Rectum / anal findings']],
+    colonoscopy: [['CECUM', 'Cecum'], ['ASCENDING', 'Ascending colon'], ['TRANSVERSE', 'Transverse colon (incl. flexures)'], ['DESCENDING', 'Descending colon'], ['SIGMOID', 'Sigmoid'], ['RECTUM', 'Rectum / anus'], ['COLON_GENERAL', 'Whole-colon findings'], ['EXTENT', 'Extent reached'], ['PREP', 'Prep sentence'], ['PREP_SCORE', 'Prep score'], ['WITHDRAWAL', 'Withdrawal time'], ['TERMINAL_ILEUM', 'Terminal ileum findings'], ['COLON', 'Colon findings'], ['RECTUM', 'Rectum / anal findings']],
     ercp: [['CANNULATION', 'Cannulation'], ['FLUORO', 'Fluoroscopy time'], ['INDOMETHACIN', 'Indomethacin sentence'], ['PAPILLA', 'Papilla / sphincterotomy'], ['BILE_DUCT', 'Bile duct findings'], ['PANCREATIC_DUCT', 'Pancreatic duct findings']],
   };
 
@@ -1447,6 +1452,33 @@ RECOMMENDATIONS:
 {{RECOMMENDATIONS}}`,
     },
     colonoscopy: {
+      'Default': `${HEAD}
+PROCEDURE: {{PROCEDURE}}
+INDICATION: {{INDICATION|________}}
+Extent: {{EXTENT|________}}   Prep: {{PREP_SCORE|________}}   Withdrawal time: {{WITHDRAWAL|________}}
+
+DESCRIPTION OF PROCEDURE:
+{{DESCRIPTION}}
+The patient tolerated the procedure well. There were no immediate complications.
+
+FINDINGS:
+[[Terminal ileum: {{TERMINAL_ILEUM}}
+]]Cecum: {{CECUM|Normal.}}
+Ascending colon: {{ASCENDING|Normal.}}
+Transverse colon: {{TRANSVERSE|Normal.}}
+Descending colon: {{DESCENDING|Normal.}}
+Sigmoid: {{SIGMOID|Normal.}}
+Rectum: {{RECTUM|Normal.}}
+[[Throughout the colon: {{COLON_GENERAL}}
+]]
+IMPRESSION:
+{{IMPRESSION#}}
+[[
+SPECIMENS:
+{{SPECIMENS}}
+]]
+RECOMMENDATIONS:
+{{RECOMMENDATIONS}}`,
       'Standard': `${HEAD}
 PROCEDURE: {{PROCEDURE}}
 INDICATION: {{INDICATION|________}}
@@ -1595,9 +1627,10 @@ RECOMMENDATIONS:
   }
 
   function generateInner(text, ctx) {
-    // EGD uses the "Default" template unless the caller passes its own (or explicitly none)
-    if (!ctx.templates || !('egd' in ctx.templates)) ctx = Object.assign({}, ctx, { templates: Object.assign({ egd: TEMPLATES.egd.Default }, ctx.templates || {}) });
-    else if (ctx.templates.egd === null) { const t = Object.assign({}, ctx.templates); delete t.egd; ctx = Object.assign({}, ctx, { templates: t }); }
+    // EGD and colonoscopy use their "Default" template unless the caller passes its own (or explicitly none)
+    const T = Object.assign({}, ctx.templates || {});
+    ['egd', 'colonoscopy'].forEach((k) => { if (!(k in T)) T[k] = TEMPLATES[k].Default; else if (T[k] === null) delete T[k]; });
+    ctx = Object.assign({}, ctx, { templates: T });
     const forced = ctx.procedure && ctx.procedure !== 'auto' ? ctx.procedure : null;
     const isErcp = forced === 'ercp' || (!forced && ERCP_TERMS.test(text || ''));
     if (isErcp) {

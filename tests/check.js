@@ -28,4 +28,8 @@ assert(/Esophagus: LA Grade B reflux esophagitis\./.test(t) && /Duodenum: Normal
 // EGD default template (Dee's format): four lines, "Normal." unless dictated
 const d = E.generate('3 cm hiatal hernia on retroflexion. Duodenum normal, random biopsies for celiac.', {}).report;
 assert(/Esophagus: Normal\.\nStomach: Normal\.\nDuodenum: Normal\. Biopsies[^\n]*\nRetroflexion: 3 cm sliding hiatal hernia\./.test(d), d); console.log('ok    EGD default template');
+// Colonoscopy default template (Dee's format)
+const c = E.generate('Cecum reached. Boston 3 3 3. Ascending colon 8 mm sessile polyp, cold snare, retrieved. Grade 2 internal hemorrhoids on retroflexion. Withdrawal time 9 minutes', { indications: { colonoscopy: 'screen_avg' } }).report;
+assert(/Cecum: Normal\.\nAscending colon: 8 mm sessile polyp[^\n]*\nTransverse colon: Normal\.\nDescending colon: Normal\.\nSigmoid: Normal\.\nRectum: Grade 2 internal hemorrhoids\./.test(c), c);
+assert(!/ADDITIONAL FINDINGS|Throughout the colon|Terminal ileum:/.test(c), c); console.log('ok    colonoscopy default template');
 process.exit(fail ? 1 : 0);
