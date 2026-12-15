@@ -69,6 +69,13 @@ stop a word being changed, "Fix the words in my dictation too" to rewrite the
 dictation box, and add your own fixes under "My word fixes" (saved on the
 device).
 
+**Train dictation** (button under "My word fixes", or open `#train`): the app
+shows ~100 EGD, colonoscopy and ERCP terms one at a time (`TRAIN_TERMS`). Say
+each with keyboard dictation and tap Check. If what was typed differs from the
+term, it is saved as a personal word fix. Redo removes the fix, Skip moves on,
+progress is remembered, and you can add your own terms. Everyday words like
+"the" are never saved as fixes.
+
 ## Templates
 Templates tab (phone) or "My templates" card (desktop): one template per
 procedure, saved in that browser on that device. Fields in {{ }} are filled

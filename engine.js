@@ -1765,11 +1765,34 @@ RECOMMENDATIONS:
     return { report: text_, sections, parsed, warnings, unparsed: parsed.global.unparsed || [] };
   }
 
+  // ---------- dictation training: Dee reads each term aloud with iPhone keyboard dictation,
+  // and any mishearing becomes a personal word fix saved on the device.
+  const TRAIN_TERMS = {
+    Colonoscopy: ['cecum', 'appendiceal orifice', 'ileocecal valve', 'terminal ileum', 'ascending colon', 'hepatic flexure', 'transverse colon', 'splenic flexure', 'descending colon', 'sigmoid colon', 'rectosigmoid', 'rectum', 'retroflexion', 'diverticulosis', 'internal hemorrhoids', 'sessile polyp', 'pedunculated polyp', 'sessile serrated lesion', 'tubular adenoma', 'cold snare', 'hot snare', 'cold forceps', 'endoscopic mucosal resection', 'submucosal injection', 'tattoo', 'hemostatic clip', 'Boston bowel preparation scale', 'withdrawal time', 'angioectasia', 'argon plasma coagulation', 'ulcerative colitis', "Crohn's disease", 'microscopic colitis', 'Paris classification', 'lipoma'],
+    EGD: ['esophagus', 'gastroesophageal junction', 'Z line', "Barrett's esophagus", 'esophagitis', 'Los Angeles grade', 'eosinophilic esophagitis', 'Schatzki ring', 'esophageal varices', 'band ligation', 'hiatal hernia', 'gastric cardia', 'fundus', 'antrum', 'pylorus', 'incisura', 'gastritis', 'erythema', 'erosions', 'gastric ulcer', 'duodenal bulb', 'duodenitis', 'H. pylori', 'celiac disease', 'scalloping', 'Savary dilator', 'balloon dilation', 'Candida', 'Prague classification', 'intestinal metaplasia', 'portal hypertensive gastropathy', 'epinephrine injection'],
+    ERCP: ['ampulla', 'papilla', 'cholangiogram', 'pancreatogram', 'common bile duct', 'common hepatic duct', 'intrahepatic ducts', 'cystic duct', 'pancreatic duct', 'biliary sphincterotomy', 'sphincterotome', 'guidewire', 'deep biliary cannulation', 'choledocholithiasis', 'balloon sweep', 'extraction balloon', 'mechanical lithotripsy', 'cholangioscopy', 'SpyGlass', 'plastic stent', 'fully covered metal stent', 'French', 'filling defect', 'stricture', 'brushings', 'periampullary diverticulum', 'pneumobilia', 'precut sphincterotomy', 'fluoroscopy', 'rectal indomethacin'],
+  };
+  // Short everyday words are never turned into fixes: replacing them would damage normal sentences.
+  const TRAIN_STOP = new Set(['a', 'an', 'the', 'and', 'or', 'of', 'in', 'on', 'to', 'is', 'it', 'was', 'with', 'for', 'at', 'by', 'no', 'not', 'this', 'that', 'yes', 'okay', 'ok', 'next', 'normal', 'is it', 'i', 'me', 'my']);
+  function trainNorm(t) { return String(t || '').toLowerCase().replace(/['’]/g, '').replace(/[^a-z0-9]+/g, ' ').trim(); }
+  // Compare what dictation typed with the term. Returns { ok } when it already comes out right
+  // (directly or after existing fixes), { fix } when a new fix should be saved, or a reason it can't.
+  function trainCheck(target, heard, userFixes) {
+    const h = String(heard || '').trim().replace(/[.,;:!?]+$/, '').trim();
+    if (!h) return { ok: false, empty: true };
+    const want = trainNorm(target);
+    if (trainNorm(h) === want) return { ok: true };
+    const fixed = autocorrect(h, userFixes).text;
+    if (trainNorm(fixed) === want || trainNorm(fixed) === trainNorm(autocorrect(target, userFixes).text)) return { ok: true, viaFix: fixed };
+    if (TRAIN_STOP.has(trainNorm(h)) || trainNorm(h).length < 3) return { ok: false, unsafe: true, heard: h };
+    return { ok: false, fix: { heard: h, meant: target } };
+  }
+
   function headFields(ctx, g) {
     return { PATIENT: ctx.patient || '', MRN: ctx.mrn || '', DATE: ctx.date || '', ENDOSCOPIST: ctx.physician || '', REFERRING: ctx.referring || '', SEDATION: ctx.sedation || (g && g.sedation) || '', INSTRUMENT: ctx.instrument || '' };
   }
 
-  const API = { autocorrect, CORRECTIONS, TEMPLATES, FIELD_HELP, renderTemplate, generate, parse, segment, INDICATIONS, normalizeNumbers, detectInterventions, version: '0.5.0' };
+  const API = { autocorrect, CORRECTIONS, TEMPLATES, FIELD_HELP, renderTemplate, generate, parse, segment, INDICATIONS, normalizeNumbers, detectInterventions, TRAIN_TERMS, trainCheck, trainNorm, version: '0.6.0' };
   if (typeof module !== 'undefined' && module.exports) module.exports = API;
   else root.EndoWriter = API;
 })(typeof window !== 'undefined' ? window : this);

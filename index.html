@@ -106,6 +106,27 @@
   .sec pre { margin: 6px 0 0; white-space: pre-wrap; font: 13px/1.45 ui-monospace, Menlo, monospace; color: var(--muted); max-height: 9.5em; overflow: auto; }
   .sec-h .btn.done { background: var(--ok); border-color: var(--ok); color: #fff; }
   .ios #iosTip { display: block; }
+  #trainCard { position: fixed; inset: 0; z-index: 50; background: var(--bg); overflow: auto; display: none; padding: max(12px, env(safe-area-inset-top)) 16px 24px; }
+  #trainCard.open { display: block; }
+  #trainCard .wrap { max-width: 560px; margin: 0 auto; }
+  #trainCard .top { display: flex; align-items: center; gap: 8px; }
+  #trainCard .top h2 { flex: 1; font-size: 18px; margin: 0; }
+  #trainBar { height: 8px; background: var(--chip); border-radius: 4px; overflow: hidden; margin: 10px 0 4px; }
+  #trainBar i { display: block; height: 100%; width: 0; background: var(--accent); transition: width .2s; }
+  #trainTerm { font-size: 30px; font-weight: 700; text-align: center; margin: 22px 0 6px; word-break: break-word; }
+  #trainSub { text-align: center; color: var(--muted); font-size: 14px; min-height: 1.4em; }
+  #trainHeard { width: 100%; box-sizing: border-box; font-size: 20px; padding: 12px; margin-top: 14px; border: 2px solid var(--accent); border-radius: 8px; background: var(--field); color: var(--ink); }
+  #trainMsg { margin: 12px 0; padding: 10px 12px; border-radius: 8px; min-height: 1.4em; font-size: 15px; }
+  #trainMsg.ok { background: light-dark(#e7f5ed,#15301f); color: var(--ok); }
+  #trainMsg.saved { background: var(--accent-soft); }
+  #trainMsg.warn { background: var(--warn-soft); color: var(--warn); }
+  #trainCard .btns { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 8px; }
+  #trainCard .btns .btn { min-height: 48px; font-size: 16px; }
+  #trainCard .opts { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 18px; }
+  #trainCard select, #trainCard .opts input { min-height: 40px; font: inherit; border: 1px solid var(--line); border-radius: 6px; background: var(--field); color: var(--ink); padding: 4px 8px; }
+  #trainCard .opts input { flex: 1; min-width: 160px; }
+  #trainLog { margin-top: 12px; font-size: 14px; }
+  #trainLog .fix { display: inline-block; margin: 3px 4px 0 0; padding: 3px 8px; border-radius: 12px; background: var(--accent-soft); }
   @media (max-width: 1000px) {
     header { padding: 10px 14px; flex-wrap: wrap; gap: 4px 12px; }
     header .tag { display: none; }
@@ -223,6 +244,7 @@ Withdrawal time 9 minutes."></textarea>
       <details class="tips" id="fixBox" style="margin-top:8px">
         <summary>My word fixes (when dictation mishears a word)</summary>
         <p>Medical words that dictation commonly gets wrong (for example "Colin geogram", "papaya", "sphincter oughta me", "10 friends") are corrected automatically. Add your own here; they are saved on this device.</p>
+        <p><button class="btn primary" id="trainOpen" type="button">Train dictation (about 10 min)</button> Read medical terms aloud once; the app learns how your iPhone mishears them.</p>
         <div class="fixrow"><input id="fixHeard" placeholder="What it typed" autocomplete="off" autocapitalize="off"><input id="fixMeant" placeholder="What you said" autocomplete="off" autocapitalize="off"><button class="btn" id="fixAdd">Add</button></div>
         <div id="myFixes" style="margin-top:8px"></div>
         <label class="switch" style="margin-top:10px"><input type="checkbox" id="acOn" checked> Correct medical words automatically</label>
@@ -338,6 +360,25 @@ Withdrawal time 9 minutes."></textarea>
   <div id="doneMsg"></div>
 </div>
 
+<section id="trainCard" class="no-print" aria-label="Train dictation">
+  <div class="wrap">
+    <div class="top"><h2>Train dictation</h2><span id="trainCount"></span><button class="btn" id="trainClose" type="button">Done</button></div>
+    <div id="trainBar"><i></i></div>
+    <p class="tips" style="margin:6px 0 0">Tap the box, tap the 🎤 on the keyboard, say the term, then tap <b>Check</b>. If the iPhone types it wrong, the app saves a fix so it comes out right in your reports.</p>
+    <div id="trainTerm"></div>
+    <div id="trainSub"></div>
+    <input id="trainHeard" type="text" enterkeyhint="done" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" placeholder="Dictate the term here">
+    <div id="trainMsg"></div>
+    <div class="btns"><button class="btn" id="trainRedo" type="button">Redo</button><button class="btn" id="trainSkip" type="button">Skip</button><button class="btn primary" id="trainCheck" type="button">Check</button></div>
+    <div class="opts">
+      <label>Terms <select id="trainSet"></select></label>
+      <button class="btn" id="trainRestart" type="button">Start this list over</button>
+    </div>
+    <div class="opts"><input id="trainAdd" placeholder="Add my own term" autocomplete="off"><button class="btn" id="trainAddBtn" type="button">Add</button></div>
+    <div id="trainMine"></div>
+    <div id="trainLog"></div>
+  </div>
+</section>
 <script src="engine.js"></script>
 <script src="handoff.js"></script>
 <script>
@@ -512,6 +553,91 @@ Withdrawal time 9 minutes."></textarea>
   });
   $('acOn').addEventListener('change', render);
   showFixes();
+
+  // ---------- dictation training (fixes saved on this device, like My word fixes)
+  const TR = {
+    mine: loadJSON('endowriter.trainMine', []),
+    done: new Set(loadJSON('endowriter.trainDone', [])),
+    set: store.get('endowriter.trainSet') || 'All',
+    list: [], i: 0, hist: [], log: [], state: 'ask',
+  };
+  const trSave = () => { store.set('endowriter.trainMine', JSON.stringify(TR.mine)); store.set('endowriter.trainDone', JSON.stringify([...TR.done])); store.set('endowriter.trainSet', TR.set); };
+  function trTerms(set) {
+    const T = EndoWriter.TRAIN_TERMS;
+    if (set === 'My terms') return TR.mine.slice();
+    if (set === 'All') return [].concat(...Object.values(T), TR.mine);
+    return (T[set] || []).slice();
+  }
+  function trBuild() {
+    $('trainSet').innerHTML = ['All'].concat(Object.keys(EndoWriter.TRAIN_TERMS), ['My terms']).map((k) => `<option${k === TR.set ? ' selected' : ''}>${esc(k)}</option>`).join('');
+    TR.list = trTerms(TR.set);
+    TR.i = TR.list.findIndex((t) => !TR.done.has(t)); if (TR.i < 0) TR.i = TR.list.length;
+    $('trainMine').innerHTML = TR.mine.length ? '<div class="tips" style="margin-top:8px">My terms: ' + TR.mine.map((t, i) => `<span class="fix">${esc(t)}<button type="button" data-trdel="${i}" title="Remove">✕</button></span>`).join(' ') + '</div>' : '';
+    trShow();
+  }
+  function trShow(msg, cls) {
+    const n = TR.list.length, d = TR.list.filter((t) => TR.done.has(t)).length;
+    $('trainCount').textContent = `${d} / ${n}`;
+    $('trainBar').firstElementChild.style.width = n ? (100 * d / n) + '%' : '0';
+    const term = TR.list[TR.i];
+    $('trainTerm').textContent = term !== undefined ? term : (n ? 'All done 🎉' : 'No terms yet');
+    $('trainSub').textContent = term !== undefined ? (TR.set === 'All' ? (Object.keys(EndoWriter.TRAIN_TERMS).find((k) => EndoWriter.TRAIN_TERMS[k].includes(term)) || 'My terms') : TR.set) : (n ? 'Pick another list, start this one over, or tap Done.' : 'Add your own terms below.');
+    $('trainMsg').textContent = msg || ''; $('trainMsg').className = cls || '';
+    $('trainCheck').textContent = TR.state === 'result' ? 'Next' : 'Check';
+    $('trainCheck').disabled = term === undefined; $('trainSkip').disabled = term === undefined;
+    $('trainRedo').disabled = !TR.hist.length && TR.state !== 'result';
+    $('trainLog').innerHTML = TR.log.length ? 'Fixes saved this session: ' + TR.log.map((f) => `<span class="fix">${esc(f.heard)}&nbsp;→&nbsp;<b>${esc(f.meant)}</b></span>`).join('') : '';
+  }
+  function trNext() {
+    TR.state = 'ask'; $('trainHeard').value = '';
+    const from = TR.i + 1;
+    let j = TR.list.findIndex((t, k) => k >= from && !TR.done.has(t));
+    if (j < 0) j = TR.list.findIndex((t) => !TR.done.has(t));
+    TR.i = j < 0 ? TR.list.length : j;
+    trShow();
+  }
+  function trCheck() {
+    if (TR.state === 'result') { trNext(); return; }
+    const term = TR.list[TR.i]; if (term === undefined) return;
+    const heard = $('trainHeard').value;
+    const r = EndoWriter.trainCheck(term, heard, fixes);
+    if (r.empty) { trShow('Nothing was typed yet. Tap the box, tap the 🎤 and say the term.', 'warn'); return; }
+    if (r.unsafe) { trShow(`It typed "${r.heard}". That is an everyday word, so no fix was saved. Try Redo and say it again.`, 'warn'); TR.state = 'result'; TR.hist.push({ i: TR.i, term, fix: null }); trShow($('trainMsg').textContent, 'warn'); return; }
+    TR.done.add(term);
+    let fix = null;
+    if (r.fix) {
+      fix = r.fix;
+      fixes = fixes.filter((f) => f.heard.toLowerCase() !== fix.heard.toLowerCase()).concat([fix]);
+      TR.log.push(fix); saveFixes();
+    }
+    TR.hist.push({ i: TR.i, term, fix });
+    trSave();
+    if (fix) { TR.state = 'result'; trShow(`It typed "${fix.heard}". Saved a fix, so that will now become "${term}". Tap Next, or Redo to say it again.`, 'saved'); }
+    else { trShow(r.viaFix ? 'Comes out right after the built-in corrections ✓' : 'Heard correctly ✓', 'ok'); setTimeout(() => { if (TR.list[TR.i] === term && TR.state === 'ask') trNext(); }, 700); }
+  }
+  function trRedo() {
+    const h = TR.hist.pop(); if (!h) return;
+    if (h.fix) { fixes = fixes.filter((f) => !(f.heard === h.fix.heard && f.meant === h.fix.meant)); TR.log = TR.log.filter((f) => f !== h.fix); saveFixes(); }
+    TR.done.delete(h.term); trSave();
+    TR.i = TR.list.indexOf(h.term); if (TR.i < 0) TR.i = 0;
+    TR.state = 'ask'; $('trainHeard').value = '';
+    trShow('Say it again.', ''); $('trainHeard').focus();
+  }
+  $('trainOpen').onclick = () => { TR.hist = []; TR.state = 'ask'; trBuild(); $('trainCard').classList.add('open'); document.body.style.overflow = 'hidden'; };
+  $('trainClose').onclick = () => { $('trainCard').classList.remove('open'); document.body.style.overflow = ''; if (TR.log.length) $('fixBox').open = true; };
+  $('trainCheck').onclick = trCheck;
+  $('trainRedo').onclick = trRedo;
+  $('trainSkip').onclick = () => { TR.hist.push({ i: TR.i, term: TR.list[TR.i], fix: null, skipped: true }); trNext(); };
+  $('trainHeard').addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); trCheck(); } });
+  $('trainSet').onchange = () => { TR.set = $('trainSet').value; trSave(); TR.state = 'ask'; TR.hist = []; trBuild(); };
+  $('trainRestart').onclick = () => { TR.list.forEach((t) => TR.done.delete(t)); trSave(); TR.state = 'ask'; TR.hist = []; trBuild(); };
+  $('trainAddBtn').onclick = () => {
+    const t = $('trainAdd').value.trim(); if (!t) return;
+    if (!TR.mine.some((x) => x.toLowerCase() === t.toLowerCase())) TR.mine.push(t);
+    TR.done.delete(t); $('trainAdd').value = ''; trSave(); trBuild();
+  };
+  $('trainAdd').addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); $('trainAddBtn').click(); } });
+  $('trainMine').addEventListener('click', (e) => { const b = e.target.closest('[data-trdel]'); if (!b) return; TR.mine.splice(+b.dataset.trdel, 1); trSave(); trBuild(); });
 
   // ---------- copy by section
   let listStyle = store.get('endowriter.listStyle') || 'number';
@@ -850,6 +976,7 @@ Withdrawal time 9 minutes."></textarea>
   $('recvClear').onclick = () => { received.length = 0; renderRecv(); };
   $('recvClose').onclick = () => { if (recv) recv.close(); recv = null; $('recvCard').style.display = 'none'; };
   if (location.hash === '#receive') $('recvOpen').click();
+  if (location.hash === '#train') $('trainOpen').click();
 
   // offline support when served from a real web address (not inside a sandboxed frame or a local file)
   if ('serviceWorker' in navigator && location.protocol === 'https:' && !framed) {
