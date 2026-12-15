@@ -702,15 +702,17 @@ Withdrawal time 9 minutes."></textarea>
   function activeTemplates() {
     const t = {};
     ['egd', 'colonoscopy', 'ercp'].forEach((k) => { if (tplIsOn(k) && tplGet(k)) t[k] = tplGet(k); });
+    // EGD: built-in Default template unless you switched your own template off (then the plain list format)
+    if (!t.egd && store.get('endowriter.tplOn.egd') === '0') t.egd = null;
     return t;
   }
   function showTpl() {
     const presets = E.TEMPLATES[tplKind];
     $('tplPreset').innerHTML = Object.keys(presets).map((n) => `<option>${n}</option>`).join('');
-    const start = Object.keys(presets)[1] || Object.keys(presets)[0];
+    const start = presets.Default ? 'Default' : (Object.keys(presets)[1] || Object.keys(presets)[0]);
     $('tplPreset').value = start;
     $('tplText').value = tplGet(tplKind) || presets[start];
-    $('tplOn').checked = tplIsOn(tplKind);
+    $('tplOn').checked = tplIsOn(tplKind) || (tplKind === 'egd' && store.get('endowriter.tplOn.egd') === null);
     $('tplName').textContent = TPL_NAMES[tplKind];
     const f = E.FIELD_HELP[tplKind].concat(E.FIELD_HELP.common);
     $('tplFields').innerHTML = f.map(([n, d]) => `<button type="button" title="${d}" data-f="${n}">${n}</button>`).join('');

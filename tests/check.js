@@ -25,4 +25,7 @@ for (const [name, txt, ctx, want] of cases) {
 // templates: dictated findings fill organ fields, defaults print when silent
 const t = E.generate('LA grade B esophagitis', { templates: { egd: E.TEMPLATES.egd['Organ by organ'] } }).report;
 assert(/Esophagus: LA Grade B reflux esophagitis\./.test(t) && /Duodenum: Normal bulb/.test(t)); console.log('ok    template fill');
+// EGD default template (Dee's format): four lines, "Normal." unless dictated
+const d = E.generate('3 cm hiatal hernia on retroflexion. Duodenum normal, random biopsies for celiac.', {}).report;
+assert(/Esophagus: Normal\.\nStomach: Normal\.\nDuodenum: Normal\. Biopsies[^\n]*\nRetroflexion: 3 cm sliding hiatal hernia\./.test(d), d); console.log('ok    EGD default template');
 process.exit(fail ? 1 : 0);

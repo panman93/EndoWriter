@@ -951,16 +951,19 @@
     F.FINDINGS = findings.map((f, i) => findingSentence(f, i + 1));
     if (isColon && g.ti && !findings.some((f) => f.site === 'terminal ileum')) { L.push(`- The terminal ileum${g.tiNormal !== false ? ' appeared normal' : ' was examined'}.`); F.FINDINGS.push(`The terminal ileum${g.tiNormal !== false ? ' appeared normal' : ' was examined'}.`); }
     // organ-by-organ fields (empty when nothing dictated, so the template's default text is used)
-    const by = (pred) => findings.filter(pred).map((f) => findingSentence(f));
+    const by = (pred) => findings.filter(pred).map((f) => (f.rule === 'normal' && /^The .+ (was|were) normal$/.test(f.title) ? findingSentence(f).replace(/^The .+? (was|were) normal\./, 'Normal.') : findingSentence(f)));
     if (isColon) {
       F.TERMINAL_ILEUM = by((f) => f.site === 'terminal ileum');
       if (!F.TERMINAL_ILEUM.length && g.ti) F.TERMINAL_ILEUM = [g.tiNormal !== false ? 'Normal.' : 'Examined.'];
       F.RECTUM = by((f) => f.organ === 'rectum' || f.rule === 'hemorrhoids');
       F.COLON = by((f) => f.site !== 'terminal ileum' && f.organ !== 'rectum' && f.rule !== 'hemorrhoids');
     } else {
-      F.ESOPHAGUS = by((f) => f.organ === 'esophagus' || ['esophagitis', 'barrett', 'eoe', 'candida', 'hiatal'].includes(f.rule) && !f.organ);
-      F.STOMACH = by((f) => f.organ === 'stomach' || (!f.organ && !['esophagitis', 'barrett', 'eoe', 'candida', 'hiatal'].includes(f.rule)));
-      F.DUODENUM = by((f) => f.organ === 'duodenum');
+      // Retroflexion view: anything dictated "on retroflexion", hiatal hernia, cardia and fundus
+      const isRetro = (f) => /retroflex/i.test(f.source || '') || f.rule === 'hiatal' || ['gastric cardia', 'gastric fundus'].includes(f.site);
+      F.RETROFLEXION = by(isRetro);
+      F.ESOPHAGUS = by((f) => !isRetro(f) && (f.organ === 'esophagus' || (['esophagitis', 'barrett', 'eoe', 'candida'].includes(f.rule) && !f.organ)));
+      F.STOMACH = by((f) => !isRetro(f) && (f.organ === 'stomach' || (!f.organ && !['esophagitis', 'barrett', 'eoe', 'candida'].includes(f.rule))));
+      F.DUODENUM = by((f) => !isRetro(f) && f.organ === 'duodenum');
     }
     if (findings.length && !findings.some((f) => f.normal && /remainder/i.test(f.title)) && findings.some((f) => !f.normal)) L.push('- The remainder of the examined mucosa appeared normal.');
     L.push('');
@@ -1366,7 +1369,7 @@
   // A list field on its own line becomes "- item" lines; after other text on a line it is joined inline.
   const FIELD_HELP = {
     common: [['PATIENT', 'Patient name'], ['MRN', 'MRN'], ['DATE', 'Date of service'], ['ENDOSCOPIST', 'Endoscopist'], ['REFERRING', 'Referring physician'], ['SEDATION', 'Sedation'], ['INDICATION', 'Indication(s)'], ['PROCEDURE', 'Procedure name'], ['DESCRIPTION', 'Built procedure narrative'], ['FINDINGS', 'All findings (list)'], ['IMPRESSION', 'Impression (list)'], ['SPECIMENS', 'Specimen jars (list)'], ['RECOMMENDATIONS', 'Suggested recommendations (list)'], ['CPT', 'Suggested CPT codes'], ['ICD', 'Suggested ICD-10 codes']],
-    egd: [['EXTENT', 'Extent reached'], ['ESOPHAGUS', 'Esophagus findings'], ['STOMACH', 'Stomach findings'], ['DUODENUM', 'Duodenum findings']],
+    egd: [['EXTENT', 'Extent reached'], ['ESOPHAGUS', 'Esophagus findings'], ['STOMACH', 'Stomach findings'], ['DUODENUM', 'Duodenum findings'], ['RETROFLEXION', 'Retroflexion findings (hiatal hernia, cardia, fundus)']],
     colonoscopy: [['EXTENT', 'Extent reached'], ['PREP', 'Prep sentence'], ['PREP_SCORE', 'Prep score'], ['WITHDRAWAL', 'Withdrawal time'], ['TERMINAL_ILEUM', 'Terminal ileum findings'], ['COLON', 'Colon findings'], ['RECTUM', 'Rectum / anal findings']],
     ercp: [['CANNULATION', 'Cannulation'], ['FLUORO', 'Fluoroscopy time'], ['INDOMETHACIN', 'Indomethacin sentence'], ['PAPILLA', 'Papilla / sphincterotomy'], ['BILE_DUCT', 'Bile duct findings'], ['PANCREATIC_DUCT', 'Pancreatic duct findings']],
   };
@@ -1380,6 +1383,28 @@ Endoscopist: {{ENDOSCOPIST|________}}
 
   const TEMPLATES = {
     egd: {
+      'Default': `${HEAD}
+PROCEDURE: {{PROCEDURE}}
+INDICATION: {{INDICATION|________}}
+
+DESCRIPTION OF PROCEDURE:
+{{DESCRIPTION}}
+The patient tolerated the procedure well. There were no immediate complications.
+
+FINDINGS:
+Esophagus: {{ESOPHAGUS|Normal.}}
+Stomach: {{STOMACH|Normal.}}
+Duodenum: {{DUODENUM|Normal.}}
+Retroflexion: {{RETROFLEXION|Normal.}}
+
+IMPRESSION:
+{{IMPRESSION#}}
+[[
+SPECIMENS:
+{{SPECIMENS}}
+]]
+RECOMMENDATIONS:
+{{RECOMMENDATIONS}}`,
       'Standard': `${HEAD}
 PROCEDURE: {{PROCEDURE}}
 INDICATION: {{INDICATION|________}}
@@ -1570,6 +1595,9 @@ RECOMMENDATIONS:
   }
 
   function generateInner(text, ctx) {
+    // EGD uses the "Default" template unless the caller passes its own (or explicitly none)
+    if (!ctx.templates || !('egd' in ctx.templates)) ctx = Object.assign({}, ctx, { templates: Object.assign({ egd: TEMPLATES.egd.Default }, ctx.templates || {}) });
+    else if (ctx.templates.egd === null) { const t = Object.assign({}, ctx.templates); delete t.egd; ctx = Object.assign({}, ctx, { templates: t }); }
     const forced = ctx.procedure && ctx.procedure !== 'auto' ? ctx.procedure : null;
     const isErcp = forced === 'ercp' || (!forced && ERCP_TERMS.test(text || ''));
     if (isErcp) {
