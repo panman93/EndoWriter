@@ -429,6 +429,121 @@
   }
 
   // ----------------------------------------------------------- segmenting
+  // ========================================================= AUTOCORRECT
+  // Common speech-recognition mis-hearings of GI / ERCP terms (iPhone keyboard dictation,
+  // browser speech). Applied before parsing; every change is reported so the physician sees it.
+  // [pattern, replacement]. Patterns are case-insensitive and matched on word boundaries.
+  const CORRECTIONS = [
+    // procedures / instruments
+    [/\bE\.? ?R\.? ?C\.? ?P\b|\bERC P\b/, 'ERCP'],
+    [/\bduo ?d[ie]no ?scope\b|\bduodenal scope\b|\bdo odeno ?scope\b/, 'duodenoscope'],
+    [/\bsphinc?ter ?(?:a |o |oh )?tome\b|\bsphincter ?tone\b|\bsphincterotone\b|\bsphinx (?:a |o )?tome\b/, 'sphincterotome'],
+    [/\bsphinc?ter ?(?:oughta|otto|auto|a toe|o toe|to|ought to) ?(?:me|mi|my)\b|\bsphincter ?otomy\b|\bsphinx ?(?:router|rotter|otter|oughta) ?(?:me|mi)\b|\bsphincter rot(?:o|a)my\b/, 'sphincterotomy'],
+    [/\bpap(?:p)?ill?(?:o|a) ?(?:to|toe) ?(?:me|mi|my)\b|\bpap(?:p)?ill?(?:o|a) ?tummy\b|\bpap a lot to me\b|\bpapillo ?tomy\b/, 'papillotomy'],
+    [/\b(?:col+|cola|coal|cool|co|ko)[- ]?(?:an|in|on|en)?[- ]?(?:geo|gio|jio|g ?o) ?gram(s?)\b|\bcollagen ?gram(s?)\b|\bcolangiogram(s?)\b|\bco-?angiogram(s?)\b|\bcholangio gram(s?)\b|\bcolin ?geogram(s?)\b/, 'cholangiogram$1$2$3$4$5$6'],
+    [/\bpancrea(?:to|ta|tic|t a| to) ?gram(s?)\b|\bpancreatagram(s?)\b/, 'pancreatogram$1$2'],
+    [/\b(?:col+|cola|co|ko)[- ]?(?:an|in|on)?[- ]?(?:geo|gio|jio) ?scop(y|ies)\b|\bcolon ?geoscopy\b|\bcholangio ?scopy\b/, 'cholangioscopy'],
+    [/\bpancrea(?:to|ta) ?scopy\b/, 'pancreatoscopy'],
+    [/\bspy ?glass\b/, 'SpyGlass'],
+    [/\b(BSC|Boston Scientific) (?:dream|drm|team) ?(?:to|tome|tone|time|tom)\b/, '$1 Dreamtome'],
+    [/\bdream ?(?:tome|tone|tom)\b/, 'Dreamtome'],
+    [/\b(?:oh|o|zero) ?(?:\.|point) ?(0\d{1,2})\b/, '0.$1'],
+    [/(^|[\s(])\.(0\d{2})\b/, '$10.$2'],
+    [/\b(CBD|bile duct|biliary|PD|pancreatic duct|duct|papilla|ampulla) (?:candidate|candidated|can be dated|candy dated)\b/, '$1 cannulated'],
+    [/\b(?:candidation|candy nation)\b/, 'cannulation'],
+    [/\bbill?(?:y|ie|ey|iary|ary)? ?(?:citron|sit ?tron|sphinc ?tron|sitter ?on|sit run|sphincter ?Ron)\b/, 'biliary sphincterotomy'],
+    [/\b(?:billy|billie|billary|bilary)\b(?= ?(?:stent|duct|tree|sphinc|cannul|stricture|drain|sludge|obstruct|leak|dilat|system|access|sweep))/, 'biliary'],
+    [/\b(?:fluoro|floor|flora|floro|fluro) ?o? ?scopy\b/, 'fluoroscopy'],
+    [/\b(?:fluoro|floor o|flora|floro|fluro) time\b/, 'fluoroscopy time'],
+    [/\b(?:litho|lethal|lytho|litho trip) ?trip?(?:sy|see|c)\b/, 'lithotripsy'],
+    [/\bcan ?(?:nu|u|you|new) ?(?:la|lay|li) ?(?:tion|shun|sean|zation)\b|\bcan relation\b|\bcannulization\b/, 'cannulation'],
+    [/\bcan ?(?:nu|u|you|new) ?(?:la|lay) ?ted\b/, 'cannulated'],
+    [/\bcan ?(?:nu|u|you|new) ?late\b/, 'cannulate'],
+    [/\b(?:in|en)do ?meth(?:a|o)? ?(?:cin|sin|seen|son)\b/, 'indomethacin'],
+    // anatomy - biliary/pancreatic
+    [/\bpapaya\b|\bpap+ill?a\b|\bpapilla's\b/, 'papilla'],
+    [/\bam ?pull?(?:a|uh)\b|\bampule a\b|\bampula\b/, 'ampulla'],
+    [/\bperr?(?:y|i)[- ]?ampullary\b/, 'periampullary'],
+    [/\b(bile|biliary|pancreatic|cystic|hepatic|common|main|ventral|dorsal|accessory) ducks?\b/, '$1 duct'],
+    [/\bcommon (?:pile|bowl|bial|bio|vile|file) (?:duct|duck)\b|\bcommon bile duck\b/, 'common bile duct'],
+    [/\b(?:bile|bowel|vile) duck\b/, 'bile duct'],
+    [/\bsee ?B ?D\b|\bC ?B ?D\b|\bC\.B\.D\.?/, 'CBD'],
+    [/\bsister duct\b|\bsystic duct\b/, 'cystic duct'],
+    [/\b(?:hi|high) ?(?:lar|ler|ller)\b/, 'hilar'],
+    [/\bclass? ?kin\b|\bklatskin\b/, 'Klatskin'],
+    [/\b(?:col+(?:ie|y|i)|cola|coal|coli|kohl?i?) ?(?:doco|doc o|dako|dico|doko|dock o) ?(?:lith|lyth)(?:iasis|y asis|ia sis|eye asis)\b|\bcholedoco ?lithiasis\b/, 'choledocholithiasis'],
+    [/\bchole ?docho\b|\bcolly doco\b/, 'choledocho'],
+    [/\bco(?:la|le|l) ?angitis\b|\bcholangitis\b|\bcolon itis\b(?=.{0,30}(bile|biliary|CBD|duct|pus))/, 'cholangitis'],
+    [/\bpneumo ?bilia\b|\bnew mo ?bilia\b/, 'pneumobilia'],
+    [/\bpancreas? ?divisum\b|\bpancreas devices? um\b/, 'pancreas divisum'],
+    [/\bsantorini\b/, 'Santorini'],
+    // devices / sizes
+    [/(\d+) ?(?:friends?|fringe|frenchs?|fr\.)(?=\W|$)/, '$1 French'],
+    [/\bstints?\b/, (m) => (/s$/i.test(m) ? 'stents' : 'stent')],
+    [/\bpig ?tail\b/, 'pigtail'],
+    [/\bself expanding metal stent\b|\bsems\b/, (m) => (/sems/i.test(m) ? 'SEMS' : 'self-expanding metal stent')],
+    [/\bballoon (?:sweet|swept|swipe|suite)\b/, 'balloon sweep'],
+    [/\bsavory\b/, 'Savary'],
+    // luminal GI
+    [/\bterminal ilium\b/, 'terminal ileum'],
+    [/\bproxima\b/, 'proximal'],
+    [/\b(filling )(?:defecet|defeat|deflect|defekt|defecit)(s?)\b/, '$1defect$2'],
+    [/\bdefecet\b/, 'defect'],
+    [/\bilium\b(?=.{0,40}(intubat|cecum|terminal|ileocecal|colon))/, 'ileum'],
+    [/\bil(?:i|e)o ?cecal\b/, 'ileocecal'],
+    [/\bappendic(?:ial|ular|e)? orifice\b|\bappendix orifice\b/, 'appendiceal orifice'],
+    [/\b(?:secum|see come|C come)\b/, 'cecum'],
+    [/\bcecil\b|\bsessil\b/, 'sessile'],
+    [/\bpe ?dunk(?:le|el|u) ?(?:ated|lated)\b/, 'pedunculated'],
+    [/\b(?:pollock|polop|polyps's|paulette)\b/, 'polyp'],
+    [/\b(cold|hot) snores?\b/, '$1 snare'],
+    [/\b(?:for ?seps|4 ?ceps|four ?seps)\b/, 'forceps'],
+    [/\bbio ?(?:sea|see|psy)\b/, 'biopsy'],
+    [/\bbio ?(?:sees|seas)\b/, 'biopsies'],
+    [/\bretro ?(?:flexion|flection|flecks?ion)\b/, 'retroflexion'],
+    [/\bdiverticul(?:ar|a) (?:sis|osis)\b/, 'diverticulosis'],
+    [/\bhemo ?roids?\b|\bhemorrhoid's\b/, 'hemorrhoids'],
+    [/\bsigma ?(?:eyed|oid)\b/, 'sigmoid'],
+    [/\b(?:shots? ?key|schatzky|shatsky|shatski)\b/, 'Schatzki'],
+    [/\bbarrette'?s\b/, "Barrett's"],
+    [/\besophagus ?itis\b|\besophag(?:a|i)tis\b/, 'esophagitis'],
+    [/\b(?:L ?A|l\.a\.) (?:great|grey|gray)\b/, 'LA grade'],
+    [/\bhigh ?(?:attle|atal|addle)\b/, 'hiatal'],
+    [/\bage ?pylori\b|\bH ?\.? ?pilori\b/, 'H. pylori'],
+    [/\b(?:sealy ?act|seliac|celiacs?)\b/, 'celiac'],
+    [/\bangio ?ectasias?\b/, (m) => (/s$/i.test(m) ? 'angioectasias' : 'angioectasia')],
+    [/\b(esophageal|gastric|fundal) (?:various|very sees|vary sees)\b/, '$1 varices'],
+    [/\bforest (class|1|2|3|I|II|III)\b/, 'Forrest $1'],
+    [/\bboss? ?ton (\d)/, 'Boston $1'],
+    [/\bmilli ?meters?\b/, 'mm'],
+  ];
+
+  function escRe(s) { return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'); }
+
+  // user: [{heard, meant}] ; ignore: list of corrected words the user does not want changed
+  function autocorrect(text, user, ignore) {
+    const changes = new Map();
+    const skip = new Set((ignore || []).map((x) => x.toLowerCase()));
+    let t = text || '';
+    const rec = (from, to) => { if (from.toLowerCase() === to.toLowerCase()) return; const k = from.toLowerCase() + '→' + to; const c = changes.get(k) || { from, to, n: 0 }; c.n++; changes.set(k, c); };
+    (user || []).forEach(({ heard, meant }) => {
+      if (!heard || !heard.trim() || meant === undefined) return;
+      const re = new RegExp('(^|[^\\w])(' + escRe(heard.trim()).replace(/\s+/g, '\\s+') + ')(?=$|[^\\w])', 'gi');
+      t = t.replace(re, (m, pre, w) => { rec(w, meant); return pre + meant; });
+    });
+    CORRECTIONS.forEach(([re, rep]) => {
+      const g = new RegExp(re.source, 'gi');
+      t = t.replace(g, (...a) => {
+        const m = a[0];
+        let out = typeof rep === 'function' ? rep(m) : rep.replace(/\$(\d)/g, (x, i) => a[+i] || '');
+        if (skip.has(out.toLowerCase()) || skip.has(m.toLowerCase())) return m;
+        rec(m, out);
+        return out;
+      });
+    });
+    return { text: t, changes: [...changes.values()] };
+  }
+
   function segment(text) {
     let t = normalizeNumbers(text || '');
     // spoken punctuation / commands
@@ -904,7 +1019,7 @@
 
   function ercpInterventions(t) {
     const iv = []; const has = (re) => re.test(t);
-    if (has(/sphincterotomy|papillotomy|needle[- ]?knife (sphincterotomy|papillotomy|precut|access|fistulotomy)|precut|pre-cut/i)) iv.push({ kind: 'sphincterotomy', label: has(/needle|precut|pre-cut/i) ? 'needle-knife precut sphincterotomy' : (has(/pancreatic/i) ? 'pancreatic sphincterotomy' : 'biliary sphincterotomy') });
+    if (has(/sphincterotomy|papillotomy|needle[- ]?knife (sphincterotomy|papillotomy|precut|access|fistulotomy)|precut|pre-cut/i)) iv.push({ kind: 'sphincterotomy', label: ((t.match(/\b(small|medium|moderate|large|generous|limited|wide|extended)\b(?=[^.]{0,20}sphincterotomy)/i) || [])[1] ? t.match(/\b(small|medium|moderate|large|generous|limited|wide|extended)\b(?=[^.]{0,20}sphincterotomy)/i)[1].toLowerCase() + ' ' : '') + (has(/needle|precut|pre-cut/i) ? 'needle-knife precut sphincterotomy' : (has(/pancreatic/i) ? 'pancreatic sphincterotomy' : 'biliary sphincterotomy')) });
     if (has(/lithotrips|\bEHL\b|electrohydraulic|laser/i)) iv.push({ kind: 'lithotripsy', label: has(/mechanical/i) ? 'mechanical lithotripsy' : has(/laser/i) ? 'laser lithotripsy' : has(/EHL|electrohydraulic/i) ? 'electrohydraulic lithotripsy' : 'lithotripsy' });
     if (has(/sweep|basket|extract|cleared|removed|retriev/i) && has(/stone|calcul|sludge|debris|pus|cast|filling defect|clearance|cleared/i) && !has(/no (stones?|sludge|filling defect)/i) && !has(/stent/i))
       iv.push({ kind: 'stoneRemoval', label: has(/basket/i) ? 'basket extraction' : 'balloon sweep extraction' });
@@ -922,7 +1037,8 @@
       const dims = metal ? [mm && `${mm} mm`, len && `${len} cm`].filter(Boolean).join(' x ') : [fr && `${fr} Fr`, len && `${len} cm`].filter(Boolean).join(' x ');
       iv.push({ kind: 'stentPlace', label: `${dims ? dims + ' ' : ''}${type}`, n: n ? +n : 1 });
     }
-    if (has(/dilat|sphincteroplasty|\bEPLBD\b|large balloon/i) && !has(/dilated (duct|CBD|common|bile|pancreatic|intrahepatic|to)|duct (is |was )?dilated|was dilated to \d+ ?mm in diameter|\bdilated\b(?! with)(?=.*\bmm\b.*(diameter|duct))/i)) {
+    const dilationDone = has(/sphincteroplasty|\bEPLBD\b|large balloon|hurricane|\bCRE\b|dilating balloon|balloon dilat|dilation balloon|dilated (?:it |the (?:stricture|papilla|ampulla|stenosis|narrowing) )?(?:with|using)|dilation (?:was )?(?:performed|done)|(?:stricture|stenosis|papilla) (?:was )?dilated|dilated (?:serially )?(?:up )?to \d+ ?mm (?:with|using)/i);
+    if (dilationDone) {
       const mm = (t.match(/(\d+)\s*(?:mm|millimet)/i) || [])[1];
       iv.push({ kind: 'dilation', label: `${has(/sphincteroplasty|large balloon|EPLBD/i) ? 'large balloon sphincteroplasty' : 'balloon dilation'}${mm ? ' to ' + mm + ' mm' : ''}` });
     }
@@ -978,7 +1094,8 @@
     { id: 'leak', test: (t) => /\bleak|extravasat/i.test(t),
       build: (t, s) => ({ title: cap(`Contrast extravasation (bile leak) from the ${/cystic/i.test(t) ? 'cystic duct stump' : /luschka/i.test(t) ? 'duct of Luschka' : s ? s.name : 'biliary tree'}`), icd: [{ code: 'K91.89', desc: 'Other postprocedural complications of digestive system (post-cholecystectomy bile leak; add K83.8 per coder)' }] }) },
     { id: 'dilatedDuct', test: (t) => /dilat/i.test(t) && /(duct|CBD|intrahepatic|biliary tree)/i.test(t) && !/(dilated with|dilation was|balloon dilat|dilated to \d+ ?mm with)/i.test(t),
-      build: (t, s) => { const sz = sizeMm(t); return { title: cap(`${/mild/i.test(t) ? 'Mildly ' : /marked|severe/i.test(t) ? 'Markedly ' : ''}dilated ${s && s.duct !== 'papilla' ? s.name : 'common bile duct'}${sz ? ', measuring up to ' + fmtSize(sz) : ''}`), icd: [{ code: s && s.duct === 'pancreatic' ? 'K86.89' : 'K83.8', desc: s && s.duct === 'pancreatic' ? 'Other specified diseases of pancreas (dilated pancreatic duct)' : 'Other specified diseases of biliary tract (dilated bile duct) — usually omit when the cause is coded' }] }; } },
+      build: (t, s) => { const m = t.match(/dilat\w*\s+(?:the\s+)?(extrahepatic|intrahepatic|common hepatic|pancreatic)\b/i); if (m) s = { name: m[1].toLowerCase() === 'pancreatic' ? 'pancreatic duct' : m[1].toLowerCase() + (/hepatic$/i.test(m[1]) && !/common/i.test(m[1]) ? ' bile ducts' : ' duct'), duct: /pancreatic/i.test(m[1]) ? 'pancreatic' : 'bile' };
+        const sz = sizeMm(t); return { title: cap(`${/mild/i.test(t) ? 'Mildly ' : /marked|severe/i.test(t) ? 'Markedly ' : ''}dilated ${s && s.duct !== 'papilla' ? s.name : 'common bile duct'}${sz ? ', measuring up to ' + fmtSize(sz) : ''}`), icd: [{ code: s && s.duct === 'pancreatic' ? 'K86.89' : 'K83.8', desc: s && s.duct === 'pancreatic' ? 'Other specified diseases of pancreas (dilated pancreatic duct)' : 'Other specified diseases of biliary tract (dilated bile duct) — usually omit when the cause is coded' }] }; } },
     { id: 'diverticulum', test: (t) => /diverticul/i.test(t),
       build: () => ({ title: 'Periampullary diverticulum', icd: [{ code: 'K57.10', desc: 'Diverticulosis of small intestine without perforation or abscess without bleeding' }] }) },
     { id: 'ampMass', test: (t) => /(ampullary|papillary) (mass|adenoma|lesion|tumou?r)|(mass|adenoma) (of|at|in) the (ampulla|papilla)|bulging papilla/i.test(t),
@@ -1150,7 +1267,7 @@
     let s = f.rule === 'procedureOnly' ? '' : f.title + '.';
     const v = f.interventions.map((i) => {
       switch (i.kind) {
-        case 'sphincterotomy': return `A ${i.label} was performed${/(\d+)\s*mm/.test(f.source) && !/dilat|stent/i.test(f.source) ? '' : ''}${/no (immediate )?bleed/i.test(f.source) ? ', with no bleeding' : /bleed/i.test(f.source) ? '' : ''}`;
+        case 'sphincterotomy': return `${/^[aeiou]/i.test(i.label) ? 'An' : 'A'} ${i.label} was performed${/(\d+)\s*mm/.test(f.source) && !/dilat|stent/i.test(f.source) ? '' : ''}${/no (immediate )?bleed/i.test(f.source) ? ', with no bleeding' : /bleed/i.test(f.source) ? '' : ''}`;
         case 'stoneRemoval': return `${/complete|cleared|clearance|all stones/i.test(f.source) ? 'The duct was cleared with' : 'Stones/debris were removed with'} ${i.label}`;
         case 'sweepOnly': return 'A balloon sweep was performed';
         case 'lithotripsy': return `${cap(i.label)} was performed to fragment the stone(s)`;
@@ -1445,6 +1562,14 @@ RECOMMENDATIONS:
 
   function generate(text, ctx) {
     ctx = ctx || {};
+    const ac = ctx.autocorrect === false ? { text, changes: [] } : autocorrect(text, ctx.userFixes, ctx.ignoreFixes);
+    text = ac.text;
+    const res = generateInner(text, ctx);
+    res.corrections = ac.changes; res.correctedText = text;
+    return res;
+  }
+
+  function generateInner(text, ctx) {
     const forced = ctx.procedure && ctx.procedure !== 'auto' ? ctx.procedure : null;
     const isErcp = forced === 'ercp' || (!forced && ERCP_TERMS.test(text || ''));
     if (isErcp) {
@@ -1504,7 +1629,7 @@ RECOMMENDATIONS:
     return { PATIENT: ctx.patient || '', MRN: ctx.mrn || '', DATE: ctx.date || '', ENDOSCOPIST: ctx.physician || '', REFERRING: ctx.referring || '', SEDATION: ctx.sedation || (g && g.sedation) || '', INSTRUMENT: ctx.instrument || '' };
   }
 
-  const API = { TEMPLATES, FIELD_HELP, renderTemplate, generate, parse, segment, INDICATIONS, normalizeNumbers, detectInterventions, version: '0.3.0' };
+  const API = { autocorrect, CORRECTIONS, TEMPLATES, FIELD_HELP, renderTemplate, generate, parse, segment, INDICATIONS, normalizeNumbers, detectInterventions, version: '0.4.0' };
   if (typeof module !== 'undefined' && module.exports) module.exports = API;
   else root.EndoWriter = API;
 })(typeof window !== 'undefined' ? window : this);

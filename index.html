@@ -73,6 +73,11 @@
   .switch { display: flex; align-items: center; gap: 8px; font-size: 14px; margin: 8px 0; }
   .switch input { width: 22px; height: 22px; }
   .saved { font-size: 12px; color: var(--ok); }
+  .fix { display: inline-flex; align-items: center; gap: 4px; background: var(--chip); border-radius: 14px; padding: 3px 4px 3px 10px; margin: 3px 4px 3px 0; font-size: 13.5px; }
+  .fix s { color: var(--muted); }
+  .fix button { border: 0; background: transparent; color: var(--muted); font-size: 15px; min-width: 30px; min-height: 30px; cursor: pointer; border-radius: 50%; }
+  .fixrow { display: grid; grid-template-columns: minmax(0,1fr) minmax(0,1fr) auto; gap: 6px; align-items: center; margin-top: 6px; }
+  #myFixes .fix { background: var(--accent-soft); }
   .sec { border-top: 1px solid var(--line); padding: 10px 0; }
   .sec:first-of-type { border-top: 0; }
   .sec-h { display: flex; align-items: center; gap: 8px; }
@@ -192,7 +197,15 @@ Withdrawal time 9 minutes."></textarea>
         <span class="spacer"></span>
         <button class="btn" id="clearBtn">Clear / new patient</button>
       </div>
+      <div id="corrections"></div>
       <div id="unparsed"></div>
+      <details class="tips" id="fixBox" style="margin-top:8px">
+        <summary>My word fixes (when dictation mishears a word)</summary>
+        <p>Medical words that dictation commonly gets wrong (for example "Colin geogram", "papaya", "sphincter oughta me", "10 friends") are corrected automatically. Add your own here; they are saved on this device.</p>
+        <div class="fixrow"><input id="fixHeard" placeholder="What it typed" autocomplete="off" autocapitalize="off"><input id="fixMeant" placeholder="What you said" autocomplete="off" autocapitalize="off"><button class="btn" id="fixAdd">Add</button></div>
+        <div id="myFixes" style="margin-top:8px"></div>
+        <label class="switch" style="margin-top:10px"><input type="checkbox" id="acOn" checked> Correct medical words automatically</label>
+      </details>
       <details class="tips" style="margin-top:8px">
         <summary>What to say</summary>
         <p><b>Start each finding with the location or say <code>next</code> between findings.</b> Pauses also start a new line.</p>
@@ -372,6 +385,7 @@ Withdrawal time 9 minutes."></textarea>
       patient: $('patient').value.trim(), mrn: $('mrn').value.trim(), date: $('dos').value,
       physician: $('physician').value.trim(), referring: $('referring').value.trim(), sedation: $('sedation').value.trim(),
       templates: activeTemplates(),
+      userFixes: fixes, ignoreFixes: ignores, autocorrect: $('acOn').checked,
     };
     const showErcp = state.procedure === 'ercp';
     $('ercpIndWrap').style.display = showErcp ? '' : 'none';
@@ -384,6 +398,9 @@ Withdrawal time 9 minutes."></textarea>
     }
     const r = E.generate(text, ctx);
     last = r;
+    $('corrections').innerHTML = r.corrections.length
+      ? `<div class="notice info"><b>Corrected ${r.corrections.reduce((n, c) => n + c.n, 0)} misheard ${r.corrections.reduce((n, c) => n + c.n, 0) === 1 ? 'word' : 'words'}</b> (the report uses the corrected words):<br>${r.corrections.map((c, i) => `<span class="fix"><s>${esc(c.from)}</s>&nbsp;→&nbsp;<b>${esc(c.to)}</b>${c.n > 1 ? ' ×' + c.n : ''}<button type="button" title="Don't change this word" data-ign="${i}">✕</button></span>`).join('')}<div style="margin-top:6px"><button class="btn" id="applyFix" type="button">Fix the words in my dictation too</button></div></div>`
+      : '';
     const kinds = r.sections.map((s) => s.kind);
     if (kinds.includes('ercp') && !showErcp) { $('ercpIndWrap').style.display = ''; $('egdIndWrap').style.display = 'none'; $('colIndWrap').style.display = 'none'; setChips('ercp'); }
     if (kinds.includes('ercp') && !$('ercpInd').value && !$('ercpIndOther').value) r.warnings.unshift('Select an ERCP indication.');
@@ -421,6 +438,35 @@ Withdrawal time 9 minutes."></textarea>
     $('codes').innerHTML = html;
     renderSections(r);
   }
+
+  // ---------- word fixes (saved on this device)
+  const loadJSON = (k, d) => { try { return JSON.parse(store.get(k) || '') || d; } catch (e) { return d; } };
+  let fixes = loadJSON('endowriter.fixes', []);
+  let ignores = loadJSON('endowriter.ignores', []);
+  function saveFixes() { store.set('endowriter.fixes', JSON.stringify(fixes)); store.set('endowriter.ignores', JSON.stringify(ignores)); showFixes(); render(); }
+  function showFixes() {
+    $('myFixes').innerHTML = (fixes.length ? fixes.map((f, i) => `<span class="fix">${esc(f.heard)}&nbsp;→&nbsp;<b>${esc(f.meant)}</b><button type="button" title="Remove" data-del="${i}">✕</button></span>`).join('') : '')
+      + (ignores.length ? `<div style="margin-top:6px">Never changed: ${ignores.map((w, i) => `<span class="fix">${esc(w)}<button type="button" title="Allow again" data-unign="${i}">✕</button></span>`).join('')}</div>` : '')
+      || '<span class="tips">No fixes of your own yet.</span>';
+  }
+  $('fixAdd').onclick = () => {
+    const h = $('fixHeard').value.trim(), m = $('fixMeant').value.trim();
+    if (!h || !m) return;
+    fixes = fixes.filter((f) => f.heard.toLowerCase() !== h.toLowerCase()).concat([{ heard: h, meant: m }]);
+    $('fixHeard').value = ''; $('fixMeant').value = ''; saveFixes();
+  };
+  $('myFixes').addEventListener('click', (e) => {
+    const d = e.target.closest('[data-del]'), u = e.target.closest('[data-unign]');
+    if (d) { fixes.splice(+d.dataset.del, 1); saveFixes(); }
+    if (u) { ignores.splice(+u.dataset.unign, 1); saveFixes(); }
+  });
+  $('corrections').addEventListener('click', (e) => {
+    const ig = e.target.closest('[data-ign]');
+    if (ig && last) { const c = last.corrections[+ig.dataset.ign]; ignores.push(c.from); fixes = fixes.filter((f) => f.meant !== c.to || f.heard.toLowerCase() !== c.from.toLowerCase()); saveFixes(); return; }
+    if (e.target.id === 'applyFix' && last) { $('dictation').value = last.correctedText; render(); }
+  });
+  $('acOn').addEventListener('change', render);
+  showFixes();
 
   // ---------- copy by section
   let listStyle = store.get('endowriter.listStyle') || 'number';

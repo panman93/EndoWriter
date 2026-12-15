@@ -14,6 +14,7 @@ const cases = [
   ['ERCP leak: sphincterotomy bundled into stent', 'Deep biliary cannulation achieved. Bile leak from the cystic duct stump. Biliary sphincterotomy performed. 10 French 7 cm plastic stent placed into the CBD.', { indications: { ercp: 'leak' } }, '43274'],
   ['ERCP failed cannulation', 'Unable to cannulate the bile duct despite multiple attempts. Periampullary diverticulum.', { procedure: 'ercp', indications: { ercp: 'choledo' } }, '43235'],
   ['ERCP two stent exchange', 'Biliary cannulation achieved over the stent. Two plastic stents in the CBD were exchanged.', { indications: { ercp: 'stent' } }, '43276, 43276-76 or 59'],
+  ['ERCP dilated duct is not a dilation', 'Deep biliary cannulation achieved. Markedly dilated CBD to 15 mm. Distal CBD stricture dilated with a 6 mm balloon.', { indications: { ercp: 'stricture' } }, '43277'],
   ['ERCP cholangioscopy biopsy', 'Deep biliary cannulation achieved. SpyGlass cholangioscopy performed with biopsies of a hilar stricture.', { indications: { ercp: 'psc' } }, '43261, +43273'],
 ];
 let fail = 0;

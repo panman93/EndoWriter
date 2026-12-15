@@ -1,4 +1,4 @@
-# EndoWriter (prototype v0.3)
+# EndoWriter (prototype v0.4)
 
 Turns dictated EGD and colonoscopy findings into a structured report with
 suggested CPT/HCPCS and ICD-10-CM codes. Supports EGD, colonoscopy and ERCP. Everything runs inside the web page on
@@ -44,6 +44,14 @@ All codes are suggestions for physician and coder review. Rules built in:
 
 Code tables were checked against 2026 references (CMS billing articles,
 2026 GI reimbursement sheets). Re-check each January when CPT/ICD-10 update.
+
+## Misheard medical words
+Dictation often mishears GI terms ("Colin geogram", "papaya", "billy citron",
+"10 friends", "terminal ilium"). `engine.js` corrects common ones before
+building the report (`CORRECTIONS`) and lists every change on screen. Tap ✕ to
+stop a word being changed, "Fix the words in my dictation too" to rewrite the
+dictation box, and add your own fixes under "My word fixes" (saved on the
+device).
 
 ## Templates
 Templates tab (phone) or "My templates" card (desktop): one template per
