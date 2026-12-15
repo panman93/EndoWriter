@@ -239,12 +239,12 @@ Withdrawal time 9 minutes."></textarea>
         <span class="spacer"></span>
         <button class="btn" id="clearBtn">Clear / new patient</button>
       </div>
+      <div class="toolbar" style="margin-top:8px"><button class="btn primary" id="trainOpen" type="button">🎤 Train dictation</button><span class="tips" style="align-self:center">Say GI terms once so the app learns how your iPhone mishears them (about 10 min).</span></div>
       <div id="corrections"></div>
       <div id="unparsed"></div>
       <details class="tips" id="fixBox" style="margin-top:8px">
         <summary>My word fixes (when dictation mishears a word)</summary>
         <p>Medical words that dictation commonly gets wrong (for example "Colin geogram", "papaya", "sphincter oughta me", "10 friends") are corrected automatically. Add your own here; they are saved on this device.</p>
-        <p><button class="btn primary" id="trainOpen" type="button">Train dictation (about 10 min)</button> Read medical terms aloud once; the app learns how your iPhone mishears them.</p>
         <div class="fixrow"><input id="fixHeard" placeholder="What it typed" autocomplete="off" autocapitalize="off"><input id="fixMeant" placeholder="What you said" autocomplete="off" autocapitalize="off"><button class="btn" id="fixAdd">Add</button></div>
         <div id="myFixes" style="margin-top:8px"></div>
         <label class="switch" style="margin-top:10px"><input type="checkbox" id="acOn" checked> Correct medical words automatically</label>
@@ -262,6 +262,7 @@ Withdrawal time 9 minutes."></textarea>
           <li><b>Clips:</b> clips are treated as prophylactic unless you mention bleeding/hemostasis in the same finding.</li>
         </ul>
       </details>
+      <p class="tips" style="margin-top:10px">EndoWriter version <b id="ver2"></b> · <button class="btn" id="updBtn" type="button" style="min-height:32px;padding:2px 10px">Check for update</button> <span id="updMsg"></span></p>
     </section>
 
     <section class="card" data-pane="templates" id="tplCard">
@@ -2174,7 +2175,7 @@ RECOMMENDATIONS:
     return { PATIENT: ctx.patient || '', MRN: ctx.mrn || '', DATE: ctx.date || '', ENDOSCOPIST: ctx.physician || '', REFERRING: ctx.referring || '', SEDATION: ctx.sedation || (g && g.sedation) || '', INSTRUMENT: ctx.instrument || '' };
   }
 
-  const API = { autocorrect, CORRECTIONS, TEMPLATES, FIELD_HELP, renderTemplate, generate, parse, segment, INDICATIONS, normalizeNumbers, detectInterventions, TRAIN_TERMS, trainCheck, trainNorm, version: '0.6.0' };
+  const API = { autocorrect, CORRECTIONS, TEMPLATES, FIELD_HELP, renderTemplate, generate, parse, segment, INDICATIONS, normalizeNumbers, detectInterventions, TRAIN_TERMS, trainCheck, trainNorm, version: '0.6.1' };
   if (typeof module !== 'undefined' && module.exports) module.exports = API;
   else root.EndoWriter = API;
 })(typeof window !== 'undefined' ? window : this);
@@ -2297,7 +2298,7 @@ RECOMMENDATIONS:
 (function () {
   const E = window.EndoWriter;
   const $ = (id) => document.getElementById(id);
-  $('ver').textContent = E.version;
+  $('ver').textContent = E.version; $('ver2').textContent = E.version;
 
   const state = { procedure: 'auto', payer: 'medicare', lastAuto: '' };
   const framed = (() => { try { return window.self !== window.top; } catch (e) { return true; } })();
@@ -2892,7 +2893,22 @@ RECOMMENDATIONS:
 
   // offline support when served from a real web address (not inside a sandboxed frame or a local file)
   if ('serviceWorker' in navigator && location.protocol === 'https:' && !framed) {
-    navigator.serviceWorker.register('sw.js').catch(() => {});
+    const hadSW = !!navigator.serviceWorker.controller;
+    let reloading = false;
+    // A new release takes over: reload once so the new screens appear (only if nothing is typed yet)
+    navigator.serviceWorker.addEventListener('controllerchange', () => {
+      if (!hadSW || reloading || $('dictation').value.trim()) return;
+      reloading = true; location.reload();
+    });
+    navigator.serviceWorker.register('sw.js').then((reg) => { reg.update().catch(() => {}); }).catch(() => {});
+    $('updBtn').onclick = async () => {
+      $('updMsg').textContent = 'Checking…';
+      try { const reg = await navigator.serviceWorker.getRegistration(); if (reg) await reg.update(); } catch (e) {}
+      if ($('dictation').value.trim()) { $('updMsg').textContent = 'Copy or clear your dictation first, then tap again.'; return; }
+      location.reload();
+    };
+  } else {
+    $('updBtn').onclick = () => location.reload();
   }
 
   render();
