@@ -84,6 +84,15 @@
   .recv-item { border: 1px solid var(--line); border-radius: 8px; padding: 10px; margin-top: 10px; }
   #sendCode { font: 600 20px ui-monospace, Menlo, monospace; letter-spacing: .08em; text-transform: uppercase; }
   .ios #recvOpen { display: none; }
+  #doneBar { display: none; }
+  #doneBtn2 { font-weight: 700; }
+  @media (max-width: 1000px) {
+    body.has-report #doneBar { display: block; position: fixed; left: 0; right: 0; bottom: 0; z-index: 10; background: var(--panel); border-top: 1px solid var(--line); padding: 8px 12px calc(8px + env(safe-area-inset-bottom)); box-shadow: 0 -4px 16px rgba(0,0,0,.08); }
+    body.has-report main { padding-bottom: 120px; }
+    #doneBtn { width: 100%; min-height: 52px; font-size: 18px; font-weight: 700; border-radius: 10px; }
+    #doneMsg { font-size: 13px; text-align: center; margin-top: 4px; min-height: 1.2em; color: var(--muted); }
+    #doneBtn2 { display: none; }
+  }
   .fix { display: inline-flex; align-items: center; gap: 4px; background: var(--chip); border-radius: 14px; padding: 3px 4px 3px 10px; margin: 3px 4px 3px 0; font-size: 13.5px; }
   .fix s { color: var(--muted); }
   .fix button { border: 0; background: transparent; color: var(--muted); font-size: 15px; min-width: 30px; min-height: 30px; cursor: pointer; border-radius: 50%; }
@@ -290,7 +299,8 @@ Withdrawal time 9 minutes."></textarea>
     <section class="card" data-pane="report">
       <h2>Report</h2>
       <div class="toolbar no-print">
-        <button class="btn primary" id="copyBtn">Copy report</button>
+        <button class="btn primary" id="doneBtn2">Copy completed report</button>
+        <button class="btn" id="copyBtn">Copy report</button>
         <button class="btn" id="copyAllBtn">Copy report + codes</button>
         <button class="btn" id="copyCodesBtn">Copy codes</button>
         <button class="btn" id="toSections">Copy by section ↓</button>
@@ -323,6 +333,10 @@ Withdrawal time 9 minutes."></textarea>
     </section>
   </div>
 </main>
+<div id="doneBar" class="no-print">
+  <button class="btn primary" id="doneBtn" type="button">Copy completed report</button>
+  <div id="doneMsg"></div>
+</div>
 
 <script src="engine.js"></script>
 <script src="handoff.js"></script>
@@ -423,7 +437,7 @@ Withdrawal time 9 minutes."></textarea>
     $('colIndWrap').style.display = showErcp ? 'none' : '';
     setChips(showErcp ? 'ercp' : 'lumen');
     if (!text.trim()) {
-      $('report').value = ''; $('codes').innerHTML = '<p class="tips">Codes appear here as you dictate.</p>';
+      $('report').value = ''; document.body.classList.remove('has-report'); $('codes').innerHTML = '<p class="tips">Codes appear here as you dictate.</p>';
       $('warnings').innerHTML = ''; $('unparsed').innerHTML = ''; last = null; return;
     }
     const r = E.generate(text, ctx);
@@ -438,6 +452,7 @@ Withdrawal time 9 minutes."></textarea>
     $('colIndWrap').style.opacity = kinds.includes('colonoscopy') ? 1 : .55;
 
     if (!$('lockReport').checked) { $('report').value = r.report; state.lastAuto = r.report; }
+    document.body.classList.toggle('has-report', !!$('report').value.trim());
 
     const w = r.warnings.map((x) => `<div class="notice warn">${esc(x)}</div>`);
     if (kinds.includes('egd') && !$('egdInd').value && !$('egdIndOther').value) w.unshift('<div class="notice warn">Select an EGD indication.</div>');
@@ -554,7 +569,7 @@ Withdrawal time 9 minutes."></textarea>
 
   async function copy(text, btn) {
     try { await navigator.clipboard.writeText(text); } catch (e) { const t = document.createElement('textarea'); t.value = text; document.body.appendChild(t); t.select(); document.execCommand('copy'); t.remove(); }
-    const o = btn.textContent; btn.textContent = 'Copied'; setTimeout(() => (btn.textContent = o), 1200);
+    const o = btn.dataset.label || (btn.dataset.label = btn.textContent); btn.textContent = 'Copied'; setTimeout(() => (btn.textContent = o), 1200);
   }
   $('copyBtn').onclick = () => copy($('report').value, $('copyBtn'));
   $('toSections').onclick = () => $('secCard').scrollIntoView({ behavior: 'smooth' });
@@ -749,22 +764,50 @@ Withdrawal time 9 minutes."></textarea>
   $('sendClose').onclick = () => { $('sendCard').style.display = 'none'; };
   $('sendForget').onclick = () => { store.set(PAIR_KEY, ''); $('sendCode').value = ''; $('sendStatus').textContent = 'Forgotten. Enter a new code to pair again.'; };
   $('sendCode').addEventListener('input', () => { const v = H.clean($('sendCode').value).slice(0, 12); const pv = H.pretty(v); if ($('sendCode').value !== pv) $('sendCode').value = pv; });
+  const payloadNow = () => ({ v: 1, at: new Date().toISOString(), report: $('report').value, sections: secBlocks.map((b) => [b.title, b.text]), codes: codesText(), proc: last ? last.sections.map((x) => x.kind) : [] });
+  async function sendTo(code) {
+    try { await H.sendWithReceipt(code, payloadNow(), 15000); setPair(code); return 'ok'; }
+    catch (e) { return e && e.message === 'no-receipt' ? 'noreceipt' : 'neterr'; }
+  }
+  const SEND_MSG = {
+    ok: '<b style="color:var(--ok)">✓ Received on the computer.</b> Paste it from there.',
+    noreceipt: '<span style="color:var(--bad)">The computer did not confirm. Check the code, and that the Receive from phone page is open on the computer, then send again.</span>',
+    neterr: '<span style="color:var(--bad)">Could not reach the relay. Check the phone\'s internet connection and try again.</span>',
+  };
   $('sendGo').onclick = async () => {
     const code = $('sendCode').value;
     if (!H.valid(code)) { $('sendStatus').innerHTML = '<span style="color:var(--bad)">Enter the 12-character code shown on the computer.</span>'; return; }
     if (!$('report').value.trim()) { $('sendStatus').textContent = 'Nothing to send yet. Dictate a report first.'; return; }
     $('sendGo').disabled = true; $('sendStatus').textContent = 'Sending (encrypted)…';
-    const payload = { v: 1, at: new Date().toISOString(), report: $('report').value, sections: secBlocks.map((b) => [b.title, b.text]), codes: codesText(), proc: last ? last.sections.map((x) => x.kind) : [] };
-    try {
-      await H.sendWithReceipt(code, payload, 15000);
-      setPair(code);
-      $('sendStatus').innerHTML = '<b style="color:var(--ok)">✓ Received on the computer.</b> Paste it from there.';
-    } catch (e) {
-      $('sendStatus').innerHTML = e && e.message === 'no-receipt'
-        ? '<span style="color:var(--bad)">The computer did not confirm. Check the code, and that the Receive from phone page is open on the computer, then send again.</span>'
-        : '<span style="color:var(--bad)">Could not reach the relay. Check the phone\'s internet connection and try again.</span>';
-    } finally { $('sendGo').disabled = false; }
+    const res = await sendTo(code);
+    $('sendStatus').innerHTML = SEND_MSG[res]; $('sendGo').disabled = false;
+    if (res === 'ok') $('doneMsg').innerHTML = '✓ Copied · ✓ Sent to computer';
   };
+
+  // "Copy completed report": copy to clipboard, then send to the paired computer
+  async function copyCompleted(btn) {
+    const text = $('report').value;
+    if (!text.trim()) return;
+    const msg = $('doneMsg'); msg.textContent = '';
+    await copy(text, btn);
+    const code = getPair();
+    if (!code) {
+      msg.innerHTML = '✓ Copied. To also send it to the computer, enter the code it shows.';
+      const rb = [...$('tabs').children].find((x) => x.dataset.t === 'report');
+      if (getComputedStyle($('tabs')).display !== 'none') rb.click();
+      showSend(); setTimeout(() => $('sendCode').focus(), 400);
+      return;
+    }
+    btn.disabled = true; msg.textContent = '✓ Copied · Sending to computer…';
+    const res = await sendTo(code);
+    btn.disabled = false;
+    msg.innerHTML = res === 'ok' ? '<span style="color:var(--ok)">✓ Copied · ✓ Sent to computer</span>'
+      : res === 'noreceipt' ? '✓ Copied · <span style="color:var(--bad)">Computer did not confirm.</span> Open the Receive page on the PC and tap again.'
+      : '✓ Copied · <span style="color:var(--bad)">No connection to send.</span> Tap again when online.';
+    if (!$('sendCard').style.display) $('sendStatus').innerHTML = SEND_MSG[res];
+  }
+  $('doneBtn').onclick = () => copyCompleted($('doneBtn'));
+  $('doneBtn2').onclick = () => copyCompleted($('doneBtn2'));
 
   let recv = null, recvCh = null;
   const received = [];
