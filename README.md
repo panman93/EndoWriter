@@ -5,7 +5,8 @@ suggested CPT/HCPCS and ICD-10-CM codes. Supports EGD, colonoscopy and ERCP. Eve
 your computer; nothing is uploaded.
 
 ## On iPhone
-Open the private link https://claude.ai/artifact/CwyD4QRJ231jovgzNe7X6A in Safari (signed in to claude.ai), then Share › Add to Home Screen.
+Open https://panman93.github.io/EndoWriter/ in Safari, then Share › Add to Home Screen.
+It opens full screen like an app and works offline after the first visit.
 Tap the dictation box and use the microphone on the keyboard. Settings › General › Keyboard shows whether dictation is processed on the iPhone.
 `dist/endowriter-app.html` is the same app as one file (engine built in); rebuild it with `npm run build`.
 

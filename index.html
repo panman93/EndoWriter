@@ -8,6 +8,11 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="EndoWriter">
 <meta name="theme-color" content="#1f5fbf">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<link rel="icon" type="image/png" href="icons/icon-192.png">
 <style>
   :root {
     color-scheme: light dark;
@@ -703,6 +708,11 @@ Withdrawal time 9 minutes."></textarea>
     const rb = [...$('tabs').children].find((x) => x.dataset.t === 'report'); if (getComputedStyle($('tabs')).display !== 'none') rb.click(); else $('report').scrollIntoView({ behavior: 'smooth' });
   };
   showTpl();
+
+  // offline support when served from a real web address (not inside a sandboxed frame or a local file)
+  if ('serviceWorker' in navigator && location.protocol === 'https:' && !framed) {
+    navigator.serviceWorker.register('sw.js').catch(() => {});
+  }
 
   render();
 })();
